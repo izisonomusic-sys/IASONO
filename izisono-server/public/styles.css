@@ -293,3 +293,19 @@ body.auth-open{overflow:hidden}
 .creator-card textarea{border-radius:13px}
 .lyrics-edit-hint{display:block;color:var(--muted);font-size:11px;margin-top:8px;line-height:1.5}
 @media(max-width:650px){.creation-mode-switch{grid-template-columns:1fr}.creation-mode-btn{padding:14px}.creator-card{padding:18px}.creator-card .stepbar{overflow-x:auto;white-space:nowrap}.creator-card .form-grid{grid-template-columns:1fr}}
+
+
+/* IASONO language-aware story and lyrics workflow */
+.story-details{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.story-details summary{cursor:pointer;font-weight:700;color:var(--accent)}
+.story-details-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.story-details-grid label{display:grid;gap:7px;font-size:13px;font-weight:700}
+.story-details-grid textarea{min-height:75px}
+.prompt-generate-btn{margin:12px 0;width:100%}
+.prompt-preview-wrap{display:grid;gap:8px;margin:10px 0 14px;padding:14px;border:1px solid #f1c4af;border-radius:14px;background:#fff9f5}
+.prompt-preview-wrap label{font-weight:700}
+.prompt-preview-wrap textarea{width:100%;min-height:110px}
+.prompt-preview-wrap small,.lyrics-edit-hint{color:var(--muted);font-size:12px}
+.lyrics-approval{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:9px;margin-top:12px;font-size:12px;font-weight:600!important;color:#5d5148}
+.lyrics-approval input{width:18px;height:18px;accent-color:var(--accent)}
+@media(max-width:560px){.story-details-grid{grid-template-columns:1fr}.prompt-preview-wrap{padding:12px}}
