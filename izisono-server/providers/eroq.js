@@ -32,7 +32,8 @@ export async function eroqRequest(path, options = {}) {
 
 export async function startEroqSong({ lyrics, genre, mood, language, voice, duration, title, instrumental = false }) {
   const seconds = Math.min(240, Math.max(30, Math.round(Number(duration || 60) / 30) * 30));
-  const languageName = language === 'ee' ? 'Ewe' : language;
+  const languageNames = { fr:'French', en:'English', ee:'Ewe (Eʋegbe)', mina:'Mina (Gen)', kbp:'Kabye', tem:'Tem', ife:'Ifè', nawdm:'Nawdm', bass:'Bassar', kon:'Konkomba', ha:'Hausa', yo:'Yoruba', tw:'Twi', ja:'Japanese', ko:'Korean', pt:'Portuguese', es:'Spanish', de:'German', it:'Italian', ru:'Russian', zh:'Chinese' };
+  const languageName = languageNames[language] || language;
   const singer = voice === 'male' ? 'male vocals' : 'female vocals';
   const style = [
     `${languageName} language, sing every lyric in ${languageName}`,
