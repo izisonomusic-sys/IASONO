@@ -65,6 +65,16 @@ router.patch('/me',async(req,res)=>{try{const{user}=await requireUser(req);const
 
 router.get('/tracks',async(req,res)=>{try{const{db,user}=await requireUser(req);const rows=await db.select('tracks',`?or=(user_id.eq.${user.id},public.eq.true)&select=*&order=created_at.desc`);res.json({tracks:rows||[]})}catch(e){res.status(e.status||500).json({error:e.message||'tracks_failed'})}});
 
+router.get('/music-capabilities',(_req,res)=>{
+  const languages = ['fr','en','ja','ko','pt','es','de','it','ru','zh','ee','mina','kbp','tem','ife','nawdm','bass','kon','ha','yo','tw'];
+  res.json({
+    provider:'mureka',
+    languages:languages.map(code=>({code,vocal_status:MUREKA_VOCAL_LANGUAGES.has(code)?'available':'unsupported',can_generate_vocals:MUREKA_VOCAL_LANGUAGES.has(code)})),
+    voices:{female:true,male:true,duet:false},
+    note:'La disponibilité technique ne garantit pas à elle seule la qualité de prononciation. Les langues africaines non validées restent indisponibles en chant.'
+  });
+});
+
 router.post('/generate',async(req,res)=>{
   let user,trackId,jobId,debit=false;
   try{
