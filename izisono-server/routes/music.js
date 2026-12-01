@@ -6,6 +6,15 @@ import { eroqRequest, startEroqSong } from '../providers/eroq.js';
 const router = express.Router();
 const MUREKA_BASE = 'https://api.mureka.ai';
 const TERMINAL = new Set(['succeeded','failed','timeouted','cancelled']);
+// Provider status names must be normalized to the values allowed by tracks_status_check.
+function normalizeTrackStatus(value, fallback='running') {
+  const status=String(value||fallback).toLowerCase();
+  if (['processing','in_progress','in-progress','started','working'].includes(status)) return 'running';
+  if (['complete','completed','success','done'].includes(status)) return 'succeeded';
+  if (['error','errored'].includes(status)) return 'failed';
+  if (['queued','preparing','running','streaming','succeeded','failed','timeouted','cancelled'].includes(status)) return status;
+  return fallback;
+}
 const GENERATION_COST = 2;
 const MAX_ACTIVE_PER_USER = 2;
 const MAX_DAILY_GENERATIONS = 12;
@@ -35,7 +44,7 @@ async function syncGeneration(track,job){
   if(track.provider==='eroq'){
     const provider=await eroqRequest(`/music/generations/${encodeURIComponent(track.provider_task_id)}`);
     const audioUrl=provider?.data?.[0]?.url||provider?.audio_url||null;
-    const status=String(provider.status||track.status||'processing');
+    const status=normalizeTrackStatus(provider.status,normalizeTrackStatus(track.status,'running'));
     let permanentUrl=null;
     if(audioUrl&&status==='succeeded')permanentUrl=await saveAudioPermanently(track.id,track.user_id,audioUrl);
     const patch={status,failed_reason:provider.error?.message||null,updated_at:new Date().toISOString(),...(permanentUrl?{audio_url:permanentUrl}:audioUrl?{audio_url:audioUrl}:{})};
@@ -49,7 +58,7 @@ async function syncGeneration(track,job){
     const {audioUrl,streamUrl,songId}=extractChoice(provider);
     let permanentUrl=null;
     if(audioUrl&&String(provider.status||'')==='succeeded') permanentUrl=await saveAudioPermanently(track.id,track.user_id,audioUrl);
-    const status=String(provider.status||track.status||'preparing');
+    const status=normalizeTrackStatus(provider.status,normalizeTrackStatus(track.status,'preparing'));
     const patch={status,failed_reason:provider.failed_reason||null,updated_at:new Date().toISOString(),...(permanentUrl?{audio_url:permanentUrl}:audioUrl?{audio_url:audioUrl}:{}),...(songId?{provider_song_id:songId}:{})};
     const updated=(await db.update('tracks',patch,`id=eq.${encodeURIComponent(track.id)}`,'*'))?.[0]||track;
     await db.update('generation_jobs',{status,response:provider,error:provider.failed_reason||null,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(job.id)}`,'id,status');
@@ -117,12 +126,12 @@ router.post('/generate',async(req,res)=>{
     let providerResponse,taskId,providerStatus;
     if(providerName==='eroq'&&!instrumental){
       const started=await startEroqSong({lyrics,genre,mood,language:targetLanguage,voice,duration,title:track.title});
-      providerResponse=started.response;taskId=started.id;providerStatus=started.status;
+      providerResponse=started.response;taskId=started.id;providerStatus=normalizeTrackStatus(started.status,'queued');
     }else{
       const payload={model:process.env.MUREKA_MODEL||'auto',n:1,prompt:buildPrompt({prompt,genre,mood,language:targetLanguage,voice,occasion,instrumental})};
       if(instrumental)providerResponse=await mureka('/v1/instrumental/generate',{method:'POST',body:JSON.stringify(payload)});
       else providerResponse=await mureka('/v1/song/generate',{method:'POST',body:JSON.stringify({...payload,lyrics:String(lyrics),...(voice==='male'||voice==='female'?{gender:voice}:{}),stream:true})});
-      taskId=String(providerResponse.id||providerResponse.task_id||'');providerStatus=providerResponse.status||'preparing';
+      taskId=String(providerResponse.id||providerResponse.task_id||'');providerStatus=normalizeTrackStatus(providerResponse.status,'preparing');
     }
     if(!taskId)throw new Error(`${providerName}_task_id_missing`);
     await db.update('tracks',{provider_task_id:taskId,status:providerStatus,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(track.id)}`,'id,status,provider_task_id');
