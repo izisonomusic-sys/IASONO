@@ -10,12 +10,14 @@ const MAX_ACTIVE_PER_USER = 2;
 const MAX_DAILY_GENERATIONS = 12;
 const IP_WINDOW_MS = 60_000;
 const IP_MAX_GENERATIONS = 3;
+const MUREKA_VOCAL_LANGUAGES = new Set(['fr','en','ja','ko','pt','es','de','it','ru','zh']);
+const MUREKA_LANGUAGE_NAMES = { fr:'French', en:'English', ja:'Japanese', ko:'Korean', pt:'Portuguese', es:'Spanish', de:'German', it:'Italian', ru:'Russian', zh:'Chinese' };
 const ipHits = new Map();
 
 const titleFromPrompt=(prompt,occasion)=>{const first=String(prompt||'').trim().replace(/\s+/g,' ');return first?first.slice(0,48)+(first.length>48?'…':''):(occasion?`Chanson ${occasion}`:'Ma création izisono')};
 function murekaHeaders(){if(!process.env.MUREKA_API_KEY)throw Object.assign(new Error('mureka_api_key_missing'),{status:500});return{Authorization:`Bearer ${process.env.MUREKA_API_KEY}`,'Content-Type':'application/json',Accept:'application/json'}}
 async function mureka(path,options={}){const r=await fetch(`${MUREKA_BASE}${path}`,{...options,headers:{...murekaHeaders(),...(options.headers||{})}});const text=await r.text();let d;try{d=JSON.parse(text)}catch{d={raw:text}}if(!r.ok){const e=new Error(d?.error?.message||d?.message||`Mureka HTTP ${r.status}`);e.status=r.status;e.payload=d;throw e}return d}
-function buildPrompt({prompt,genre,mood,language,voice,occasion}){return[genre,mood,voice==='duet'?'duet vocal':`${voice} vocal`,`language: ${language}`,occasion?`occasion: ${occasion}`:'',prompt].filter(Boolean).join(', ').slice(0,1024)}
+function buildPrompt({prompt,genre,mood,language,voice,occasion}){const vocalLanguage=MUREKA_LANGUAGE_NAMES[language]||language;return[genre,mood,voice==='duet'?'duet vocal':`${voice} vocal`,`Sing exclusively in ${vocalLanguage}`,occasion?`occasion: ${occasion}`:'',prompt].filter(Boolean).join(', ').slice(0,1024)}
 function extractChoice(data){const c=data?.choices?.[0]||data?.choice||{};const audioUrl=c.audio_url||c.audioUrl||c.audio?.url||c.audio?.audio_url||c.url||null;const streamUrl=c.stream_url||c.streamUrl||c.audio?.stream_url||c.audio?.streamUrl||null;return{audioUrl:audioUrl||streamUrl||null,streamUrl,songId:String(c.id||c.song_id||c.songId||data?.song_id||'')}}
 function clientIp(req){return String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim().slice(0,80)}
 function enforceIpRateLimit(req){const now=Date.now(),ip=clientIp(req);const hits=(ipHits.get(ip)||[]).filter(t=>now-t<IP_WINDOW_MS);if(hits.length>=IP_MAX_GENERATIONS)throw Object.assign(new Error('generation_rate_limited'),{status:429,code:'generation_rate_limited'});hits.push(now);ipHits.set(ip,hits);if(ipHits.size>5000){for(const [k,v] of ipHits){if(!v.some(t=>now-t<IP_WINDOW_MS))ipHits.delete(k)}}}
@@ -69,9 +71,14 @@ router.post('/generate',async(req,res)=>{
     ({user}=await requireUser(req));
     enforceIpRateLimit(req);
     if(user.email_confirmed_at===null) return res.status(403).json({error:'email_confirmation_required'});
-    const{prompt='',lyrics='',creation_mode='classic',genre='Afrobeat',mood='joyful',language='fr',duration=60,occasion='Autre',voice='female',instrumental=false}=req.body||{};
+    const{prompt='',lyrics='',creation_mode='classic',genre='Afrobeat',mood='joyful',language='fr',vocal_language,lyrics_language,lyrics_approved=false,duration=60,occasion='Autre',voice='female',instrumental=false}=req.body||{};
+    const targetLanguage=String(vocal_language||lyrics_language||language||'fr').toLowerCase();
     const creationMode=['classic','intelligent'].includes(creation_mode)?creation_mode:'classic';
     if(!prompt&&!lyrics)return res.status(400).json({error:'prompt_or_lyrics_required'});
+    if(!instrumental&&!String(lyrics||'').trim())return res.status(400).json({error:'lyrics_required_before_vocal_generation'});
+    if(!instrumental&&lyrics_approved!==true)return res.status(400).json({error:'lyrics_approval_required'});
+    if(!instrumental&&!MUREKA_VOCAL_LANGUAGES.has(targetLanguage))return res.status(409).json({error:'vocal_language_not_supported',language:targetLanguage,provider:'mureka',alternatives:['lyrics_preview','instrumental']});
+    if(!instrumental&&voice==='duet')return res.status(409).json({error:'duet_not_supported_by_current_provider',provider:'mureka',alternatives:['female','male']});
     if(String(prompt).length>1200||String(lyrics).length>5000)return res.status(400).json({error:'input_too_long'});
     if(Number(duration)<15||Number(duration)>420)return res.status(400).json({error:'duration_invalid'});
     const db=getAdmin();
@@ -79,13 +86,13 @@ router.post('/generate',async(req,res)=>{
     const day=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&created_at=gte.${encodeURIComponent(new Date(Date.now()-24*60*60*1000).toISOString())}`);if(day>=MAX_DAILY_GENERATIONS)return res.status(429).json({error:'daily_generation_limit',max:MAX_DAILY_GENERATIONS});
     const p=await getProfile(db,user);const debited=await rpc('consume_generation_credits',{p_user_id:user.id,p_amount:GENERATION_COST});
     if(!debited?.success)return res.status(402).json({error:'insufficient_credits',credits:debited?.credits??p.credits,required:GENERATION_COST});debit=true;
-    const track={id:crypto.randomUUID(),user_id:user.id,title:titleFromPrompt(prompt,occasion),prompt,lyrics,creation_mode:creationMode,genre,mood,language,duration:Number(duration),voice,instrumental,occasion,provider:'mureka',status:'preparing',public:false};
+    const track={id:crypto.randomUUID(),user_id:user.id,title:titleFromPrompt(prompt,occasion),prompt,lyrics,creation_mode:creationMode,genre,mood,language:targetLanguage,duration:Number(duration),voice,instrumental,occasion,provider:'mureka',status:'preparing',public:false};
     await db.insert('tracks',track,'*');trackId=track.id;
-    const job=await db.insert('generation_jobs',{user_id:user.id,track_id:track.id,provider:'mureka',status:'preparing',request:{prompt,lyrics,creation_mode:creationMode,genre,mood,language,duration:Number(duration),occasion,voice,instrumental}},'*');jobId=job?.[0]?.id;
+    const job=await db.insert('generation_jobs',{user_id:user.id,track_id:track.id,provider:'mureka',status:'preparing',request:{prompt,lyrics,creation_mode:creationMode,genre,mood,idea_language:'fr',lyrics_language:targetLanguage,vocal_language:targetLanguage,lyrics_approved,language:targetLanguage,duration:Number(duration),occasion,voice,instrumental}},'*');jobId=job?.[0]?.id;
     let providerResponse;
-    const payload={model:process.env.MUREKA_MODEL||'auto',n:1,prompt:buildPrompt({prompt,genre,mood,language,voice,occasion})};
+    const payload={model:process.env.MUREKA_MODEL||'auto',n:1,prompt:buildPrompt({prompt,genre,mood,language:targetLanguage,voice,occasion})};
     if(instrumental)providerResponse=await mureka('/v1/instrumental/generate',{method:'POST',body:JSON.stringify(payload)});
-    else providerResponse=await mureka('/v1/song/generate',{method:'POST',body:JSON.stringify({...payload,lyrics:String(lyrics||`[Verse]\n${prompt}`).slice(0,5000),...(voice==='male'||voice==='female'?{gender:voice}:{}),stream:true})});
+    else providerResponse=await mureka('/v1/song/generate',{method:'POST',body:JSON.stringify({...payload,lyrics:String(lyrics),...(voice==='male'||voice==='female'?{gender:voice}:{}),stream:true})});
     const taskId=String(providerResponse.id||providerResponse.task_id||'');if(!taskId)throw new Error('mureka_task_id_missing');
     await db.update('tracks',{provider_task_id:taskId,status:providerResponse.status||'preparing',updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(track.id)}`,'id,status,provider_task_id');
     await db.update('generation_jobs',{provider_task_id:taskId,status:providerResponse.status||'preparing',response:providerResponse,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status,provider_task_id');
