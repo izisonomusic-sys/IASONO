@@ -17,12 +17,13 @@ const LANGUAGE_NAMES = {
 };
 
 function getLlmConfig() {
-  const apiKey = process.env.LYRICS_API_KEY || process.env.OPENAI_API_KEY;
+  const useEroq = Boolean(process.env.EROQ_API_KEY && !process.env.LYRICS_API_KEY && !process.env.OPENAI_API_KEY);
+  const apiKey = process.env.LYRICS_API_KEY || process.env.OPENAI_API_KEY || process.env.EROQ_API_KEY;
   if (!apiKey) throw Object.assign(new Error('lyrics_ai_not_configured'), { status: 503 });
   return {
     apiKey,
-    baseUrl: (process.env.LYRICS_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
-    model: process.env.LYRICS_MODEL || 'gpt-4o-mini'
+    baseUrl: (process.env.LYRICS_API_BASE_URL || (useEroq ? 'https://eroq.ai/v1' : 'https://api.openai.com/v1')).replace(/\/$/, ''),
+    model: process.env.LYRICS_MODEL || (useEroq ? 'eroq-rp-plus' : 'gpt-4o-mini')
   };
 }
 
@@ -50,7 +51,7 @@ function cleanText(value, max = 5000) {
 }
 
 router.get('/lyrics/capabilities', (_req, res) => {
-  const configured = Boolean(process.env.LYRICS_API_KEY || process.env.OPENAI_API_KEY);
+  const configured = Boolean(process.env.LYRICS_API_KEY || process.env.OPENAI_API_KEY || process.env.EROQ_API_KEY);
   res.json({
     text_ai_configured: configured,
     prompt_generation: configured ? 'available' : 'configuration_required',
