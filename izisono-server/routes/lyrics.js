@@ -1,6 +1,15 @@
 import express from 'express';
+import { requireUser } from '../supabase.js';
 
 const router = express.Router();
+const userHits = new Map();
+function enforceLyricsRateLimit(userId) {
+  const now = Date.now(), windowMs = 10 * 60 * 1000, max = 8;
+  const recent = (userHits.get(userId) || []).filter(timestamp => now - timestamp < windowMs);
+  if (recent.length >= max) throw Object.assign(new Error('lyrics_rate_limited'), { status: 429 });
+  recent.push(now); userHits.set(userId, recent);
+  if (userHits.size > 5000) for (const [id, timestamps] of userHits) if (!timestamps.some(timestamp => now - timestamp < windowMs)) userHits.delete(id);
+}
 const LANGUAGE_NAMES = {
   fr: 'français', en: 'anglais', ee: 'éwé (Eʋegbe)', mina: 'mina / gen',
   kbp: 'kabyè', tem: 'tem', ife: 'ifè', nawdm: 'nawdm', bass: 'bassar',
@@ -56,6 +65,8 @@ router.get('/lyrics/capabilities', (_req, res) => {
 // Turns a user's French story and character details into a reusable French music prompt.
 router.post('/lyrics/prompt', async (req, res) => {
   try {
+    const { user } = await requireUser(req);
+    enforceLyricsRateLimit(user.id);
     const story = cleanText(req.body?.story || req.body?.idea, 3000);
     const narrator = cleanText(req.body?.narrator, 300);
     const characters = cleanText(req.body?.characters, 1000);
@@ -77,6 +88,8 @@ router.post('/lyrics/prompt', async (req, res) => {
 // Generates or adapts lyrics in the selected singing language, independently of the idea language.
 router.post(['/lyrics/prepare', '/lyrics/generate'], async (req, res) => {
   try {
+    const { user } = await requireUser(req);
+    enforceLyricsRateLimit(user.id);
     const prompt = cleanText(req.body?.prompt || req.body?.subject || req.body?.idea, 3000);
     const suppliedLyrics = cleanText(req.body?.lyrics, 5000);
     const target = cleanText(req.body?.target_language || req.body?.language || 'fr', 20);
