@@ -12,7 +12,7 @@ function getLlmConfig() {
   if (!apiKey) throw Object.assign(new Error('lyrics_ai_not_configured'), { status: 503 });
   return {
     apiKey,
-    baseUrl: (process.env.LYRICS_API_BASE_URL || 'https://api.openai.com/v1').replace(/\\/$/, ''),
+    baseUrl: (process.env.LYRICS_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
     model: process.env.LYRICS_MODEL || 'gpt-4o-mini'
   };
 }
