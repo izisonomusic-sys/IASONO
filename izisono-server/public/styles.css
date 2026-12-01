@@ -311,3 +311,5 @@ body.auth-open{overflow:hidden}
 @media(max-width:560px){.story-details-grid{grid-template-columns:1fr}.prompt-preview-wrap{padding:12px}}
 
 .language-capability-note{display:block;grid-column:1/-1;color:#8a573d;font-size:12px;line-height:1.5;padding:9px 11px;background:#fff5ef;border-radius:10px}
+
+.story-input-group{display:grid;align-content:start;gap:9px;min-width:0}
