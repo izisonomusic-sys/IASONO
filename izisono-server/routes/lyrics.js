@@ -23,7 +23,7 @@ function getLlmConfig() {
   return {
     apiKey,
     baseUrl: (process.env.LYRICS_API_BASE_URL || (useEroq ? 'https://eroq.ai/v1' : 'https://api.openai.com/v1')).replace(/\/$/, ''),
-    model: process.env.LYRICS_MODEL || (useEroq ? 'eroq-rp-plus' : 'gpt-4o-mini')
+    model: process.env.LYRICS_MODEL || (useEroq ? 'eroq-rp-mini' : 'gpt-4o-mini')
   };
 }
 
