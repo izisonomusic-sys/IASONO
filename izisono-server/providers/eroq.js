@@ -1,0 +1,62 @@
+const EROQ_BASE = 'https://eroq.ai/v1';
+
+function eroqHeaders() {
+  if (!process.env.EROQ_API_KEY) {
+    throw Object.assign(new Error('eroq_api_key_missing'), { status: 503, code: 'eroq_api_key_missing' });
+  }
+  return {
+    Authorization: `Bearer ${process.env.EROQ_API_KEY}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  };
+}
+
+export async function eroqRequest(path, options = {}) {
+  const response = await fetch(`${EROQ_BASE}${path}`, {
+    ...options,
+    headers: { ...eroqHeaders(), ...(options.headers || {}) }
+  });
+  const raw = await response.text();
+  let data;
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw }; }
+  if (!response.ok) {
+    const error = new Error(data?.error?.message || data?.message || `Eroq HTTP ${response.status}`);
+    error.status = response.status === 401 ? 502 : response.status;
+    error.code = data?.error?.code || data?.code || 'eroq_request_failed';
+    error.payload = { status: response.status, code: error.code };
+    throw error;
+  }
+  return data;
+}
+
+export async function startEroqSong({ lyrics, genre, mood, language, voice, duration, title }) {
+  const seconds = Math.min(240, Math.max(30, Math.round(Number(duration || 60) / 30) * 30));
+  const languageName = language === 'ee' ? 'Ewe' : language;
+  const singer = voice === 'male' ? 'male vocals' : 'female vocals';
+  const style = [
+    `${languageName} language, sing every lyric in ${languageName}`,
+    singer,
+    genre || 'Afrobeat',
+    mood || 'uplifting',
+    'clear natural pronunciation, preserve the supplied lyrics exactly'
+  ].join(', ').slice(0, 600);
+  const result = await eroqRequest('/music/generations', {
+    method: 'POST',
+    body: JSON.stringify({
+      model: 'eroq-music-one',
+      style,
+      lyrics: String(lyrics || '').slice(0, 3000),
+      title: String(title || 'IASONO test Ewe').slice(0, 80),
+      seconds,
+      n: 1
+    })
+  });
+  const job = result?.jobs?.[0] || result?.data?.[0] || result;
+  const id = String(job?.id || job?.generation_id || '');
+  if (!id) {
+    const error = new Error('eroq_generation_id_missing');
+    error.status = 502;
+    throw error;
+  }
+  return { id, status: job.status || result.status || 'queued', response: result, seconds };
+}
