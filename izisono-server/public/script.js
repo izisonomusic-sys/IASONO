@@ -3,7 +3,7 @@ const LANGS=[
   ['fr','🇫🇷 Français'],['en','🇬🇧 English'],['ee','🇹🇬 Eʋegbe (Ewe)'],['mina','🇹🇬 Mina / Gen'],['kbp','🇹🇬 Kabyè'],['tem','🇹🇬 Tem'],['ife','🇹🇬 Ifè'],['nawdm','🇹🇬 Nawdm'],['bass','🇹🇬 Bassar'],['kon','🇹🇬 Konkomba'],['ha','🌍 Hausa'],['yo','🌍 Yoruba'],['tw','🌍 Twi']
 ];
 function safeLocalJson(key,fallback){try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):fallback}catch(e){console.warn('localStorage reset:',key,e);localStorage.removeItem(key);return fallback}}
-const state={lang:localStorage.getItem('izisono_lang')||'fr',occasion:'birthday',creationMode:'classic',supabase:null,user:null,config:null,profile:null,notifications:safeLocalJson('izisono_notifications',[]),plans:[],selectedPlan:localStorage.getItem('izisono_selected_plan')||'popular',paymentMethod:'',paymentCountry:'TG',paymentCurrency:'XOF',paymentCurrencyEnabled:true,paymentMethods:[]};
+const state={lang:localStorage.getItem('izisono_lang')||'fr',occasion:'birthday',creationMode:'intelligent',supabase:null,user:null,config:null,profile:null,notifications:safeLocalJson('izisono_notifications',[]),plans:[],selectedPlan:localStorage.getItem('izisono_selected_plan')||'popular',paymentMethod:'',paymentCountry:'TG',paymentCurrency:'XOF',paymentCurrencyEnabled:true,paymentMethods:[]};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 function toast(m){const x=$('#toast');x.textContent=m;x.classList.add('show');setTimeout(()=>x.classList.remove('show'),3200)}
