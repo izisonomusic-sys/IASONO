@@ -83,7 +83,7 @@ router.get('/music-capabilities',(_req,res)=>{
     provider:'language_router',
     languages:languages.map(code=>({code,provider:MUREKA_VOCAL_LANGUAGES.has(code)?'mureka':code==='ee'?'eroq':null,vocal_status:MUREKA_VOCAL_LANGUAGES.has(code)?'available':code==='ee'?'experimental':'unsupported',can_generate_vocals:MUREKA_VOCAL_LANGUAGES.has(code)||code==='ee'})),
     voices:{female:true,male:true,duet:false},
-    note:'La disponibilité technique ne garantit pas à elle seule la qualité de prononciation. Les langues africaines non validées restent indisponibles en chant.'
+    note:'Le français et les langues prises en charge sont routés vers Mureka. Le éwé est routé vers Eroq en mode expérimental : sa qualité de chant doit être vérifiée. Les autres langues locales restent indisponibles tant qu’un moteur n’a pas été validé.'
   });
 });
 
