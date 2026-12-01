@@ -195,3 +195,68 @@ Before implementing the live generation pipeline, choose and configure a server-
 - Mureka FAQ: https://platform.mureka.ai/docs/en/faq.html
 - Mureka lyrics-to-song API: https://platform.mureka.ai/docs/api/operations/post-v1-song-generate.html
 - Mureka changelog: https://platform.mureka.ai/docs/en/changelog.html
+
+
+## Expanded voice realism and all-language testing requirements (user-approved)
+
+### User-facing creation sequence
+
+The creation screen must make the following choices explicit and easy to understand:
+
+1. Enter a song idea/prompt or paste existing lyrics.
+2. Generate lyrics or keep the user's supplied lyrics.
+3. Select the target singing language.
+4. Select musical genre (Afrobeat, Hip-hop/Rap, Amapiano, Zouk, Coupé-Décalé, Highlife, Gospel, R&B, Pop, Acoustique, Lo-fi, Reggae, Dancehall, Drill, Cinematic and future additions).
+5. Select mood/ambience (romantic, joyful, energetic, emotional, calm, epic, nostalgic, etc.).
+6. Select vocal configuration: female solo, male solo, or male+female duet.
+7. Select duration and generate.
+
+The current UI already exposes female, male and duet choices. However, the current backend only passes a gender value for male/female; duet is currently just a text hint in the prompt. This is not proof of a genuine two-singer performance. The implementation must preserve the three choices but route them only to a provider/model that explicitly supports the requested configuration.
+
+### Realistic voice quality target
+
+“Realistic” is a quality target, not a label to display without evidence. Evaluate candidate providers on:
+- human-like timbre and natural breath/phrasing;
+- expressive dynamics and emotion matching the song;
+- clear consonants, vowels, tones and prosody in the selected language;
+- consistent voice identity across verses and chorus;
+- absence of metallic, robotic, muffled or obviously synthetic artifacts;
+- musical timing, pitch stability and intelligible lyrics.
+
+For duet mode, require two audibly distinct singer identities (one feminine, one masculine), alternating lines and/or singing harmonies together where appropriate. A single voice with pitch shifting, doubled vocals or a “duet” text prompt alone does not pass. Provider APIs must explicitly expose a duet/two-voice arrangement or support a reliable multi-track vocal workflow. If unavailable, show duet as “experimental/unavailable for this language/provider” rather than silently faking it.
+
+### Test all languages, not only Ewe
+
+Ewe remains the first focused pilot, but build a language-wide benchmark from the full language catalogue, including all currently listed local languages and African languages. Do not infer support from UI translations, ISO code presence or a successful text translation.
+
+For every language and every voice configuration (female, male, duet), track:
+- lyric generation quality;
+- translation/adaptation quality;
+- vocal rendering availability;
+- intelligibility and pronunciation score from native speakers;
+- naturalness / realism score;
+- duet separation and harmony score when relevant;
+- provider/model/version, sample ID, reviewer count, date and confidence.
+
+Run a smoke-test matrix across all languages that the text model can attempt. For vocal synthesis, only send test jobs to providers that allow the language or experimental test. Mark each outcome as `untested`, `experimental`, `beta`, `production`, or `unsupported`. Keep test output private until reviewed and never claim a language has natural vocals merely because a provider returned an audio file.
+
+### Capability registry additions
+
+Add per-language voice configuration status, not one boolean:
+- `female_vocal_status`
+- `male_vocal_status`
+- `duet_vocal_status`
+- `voice_realism_score` (nullable; score methodology/version required)
+- `pronunciation_score` (nullable; native-speaker evaluation)
+- `test_status`, `test_sample_count`, `last_tested_at`
+
+Provider routing must check the combination `language + voice_mode + model + quality_tier`. If no validated route exists, tell the user before charging credits and offer supported alternatives (e.g. lyrics-only preview or instrumental). The UI should clearly distinguish “testable”, “experimental voice”, and “verified natural voice”.
+
+### Important existing-code observations
+
+- The frontend currently has three options: `female`, `male`, `duet`.
+- The frontend has a song-language selector and a broad set of local language entries.
+- The current generation route sends `gender` only for `male` or `female`; duet only changes a prompt phrase. Do not describe that as a genuine duet.
+- The current generation flow can fall back to the prompt as lyrics. Remove that behavior as part of implementation: prompt-only generation must first create lyrics in the selected target language, then require preview/approval before paid vocal generation.
+- Mureka's documented song-language list does not include Ewe or most of the local-language catalogue, so it cannot be treated as the universal vocal engine.
+
