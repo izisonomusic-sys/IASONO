@@ -95,7 +95,7 @@ router.post('/generate',async(req,res)=>{
     if(user.email_confirmed_at===null) return res.status(403).json({error:'email_confirmation_required'});
     const{prompt='',lyrics='',creation_mode='classic',genre='Afrobeat',mood='joyful',language='fr',vocal_language,lyrics_language,lyrics_approved=false,duration=60,occasion='Autre',voice='female',instrumental=false}=req.body||{};
     const targetLanguage=String(vocal_language||lyrics_language||language||'fr').toLowerCase();
-    providerName=MUREKA_VOCAL_LANGUAGES.has(targetLanguage)?'mureka':targetLanguage==='ee'?'eroq':'mureka';
+    providerName=instrumental||MUREKA_VOCAL_LANGUAGES.has(targetLanguage)?'mureka':targetLanguage==='ee'?'eroq':'mureka';
     const creationMode=['classic','intelligent'].includes(creation_mode)?creation_mode:'classic';
     if(!prompt&&!lyrics)return res.status(400).json({error:'prompt_or_lyrics_required'});
     if(!instrumental&&!String(lyrics||'').trim())return res.status(400).json({error:'lyrics_required_before_vocal_generation'});
@@ -125,7 +125,7 @@ router.post('/generate',async(req,res)=>{
     }
     if(!taskId)throw new Error(`${providerName}_task_id_missing`);
     await db.update('tracks',{provider_task_id:taskId,status:providerStatus,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(track.id)}`,'id,status,provider_task_id');
-    await db.update('generation_jobs',{provider_task_id:taskId,status:providerResponse.status||'preparing',response:providerResponse,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status,provider_task_id');
+    await db.update('generation_jobs',{provider_task_id:taskId,status:providerStatus,response:providerResponse,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status,provider_task_id');
     setTimeout(()=>backgroundPoll(track.id).catch(()=>{}),1000);
     res.status(202).json({id:track.id,jobId,taskId,status:providerStatus,provider:providerName,credits:(p.credits||0)-GENERATION_COST,title:track.title});
   }catch(e){
