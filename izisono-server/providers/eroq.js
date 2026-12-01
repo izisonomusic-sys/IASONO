@@ -36,12 +36,12 @@ export async function startEroqSong({ lyrics, genre, mood, language, voice, dura
   const languageName = languageNames[language] || language;
   const singer = voice === 'male' ? 'male vocals' : 'female vocals';
   const style = [
-    `${languageName} language, sing every lyric in ${languageName}`,
-    singer,
+    instrumental ? 'instrumental music, no vocals' : `${languageName} language, sing every lyric in ${languageName}`,
+    instrumental ? '' : singer,
     genre || 'Afrobeat',
     mood || 'uplifting',
-    'clear natural pronunciation, preserve the supplied lyrics exactly'
-  ].join(', ').slice(0, 600);
+    instrumental ? '' : 'clear natural pronunciation, preserve the supplied lyrics exactly'
+  ].filter(Boolean).join(', ').slice(0, 600);
   const result = await eroqRequest('/music/generations', {
     method: 'POST',
     body: JSON.stringify({
