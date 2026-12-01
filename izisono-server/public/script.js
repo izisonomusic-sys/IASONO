@@ -249,8 +249,8 @@ function navigateToHash(target){
   const el=document.getElementById(hash);
   if(!el){history.replaceState({izisonoPage:'top'},'',location.pathname+'#top');return;}
   // Restore the main page only when an account sub-page had hidden it.
-  const mainIsHidden=[...document.querySelectorAll('main>section')].some(section=>section.hidden);
-  if(mainIsHidden)restoreMain({updateUrl:false,behavior:'auto',preserveScroll:true});
+  const accountPageOpen=['profile','notes','payment'].some(id=>{const page=document.getElementById(id);return page&&!page.hidden;});
+  if(accountPageOpen)restoreMain({updateUrl:false,behavior:'auto',preserveScroll:true});
   history.replaceState({izisonoPage:hash},'',location.pathname+'#'+hash);
   requestAnimationFrame(()=>requestAnimationFrame(()=>el.scrollIntoView({behavior:'smooth',block:'start'})));
 }
