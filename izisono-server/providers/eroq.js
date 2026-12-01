@@ -30,7 +30,7 @@ export async function eroqRequest(path, options = {}) {
   return data;
 }
 
-export async function startEroqSong({ lyrics, genre, mood, language, voice, duration, title }) {
+export async function startEroqSong({ lyrics, genre, mood, language, voice, duration, title, instrumental = false }) {
   const seconds = Math.min(240, Math.max(30, Math.round(Number(duration || 60) / 30) * 30));
   const languageName = language === 'ee' ? 'Ewe' : language;
   const singer = voice === 'male' ? 'male vocals' : 'female vocals';
@@ -46,8 +46,8 @@ export async function startEroqSong({ lyrics, genre, mood, language, voice, dura
     body: JSON.stringify({
       model: 'eroq-music-one',
       style,
-      lyrics: String(lyrics || '').slice(0, 3000),
-      title: String(title || 'IASONO test Ewe').slice(0, 80),
+      ...(instrumental ? { instrumental: true } : { lyrics: String(lyrics || '').slice(0, 3000) }),
+      title: String(title || 'IASONO music').slice(0, 80),
       seconds,
       n: 1
     })
