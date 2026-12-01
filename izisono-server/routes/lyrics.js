@@ -81,8 +81,10 @@ router.post('/lyrics/prompt', async (req, res) => {
     ], 700);
     res.json({ prompt, prompt_language: 'fr', story_language: 'fr', target_vocal_language: null });
   } catch (error) {
-    console.error('song prompt preparation failed:', error.message);
-    res.status(error.status || 500).json({ error: error.message || 'prompt_generation_failed' });
+    const invalidEroqKey = Boolean(process.env.EROQ_API_KEY && !process.env.LYRICS_API_KEY && !process.env.OPENAI_API_KEY && /unknown or has been revoked|invalid api key/i.test(error.message || ''));
+    const publicError = invalidEroqKey ? 'eroq_api_key_invalid' : (error.message || 'prompt_generation_failed');
+    console.error('song prompt preparation failed:', publicError);
+    res.status(invalidEroqKey ? 503 : (error.status || 500)).json({ error: publicError });
   }
 });
 
@@ -115,8 +117,10 @@ router.post(['/lyrics/prepare', '/lyrics/generate'], async (req, res) => {
       mode
     });
   } catch (error) {
-    console.error('lyrics preparation failed:', error.message);
-    res.status(error.status || 500).json({ error: error.message || 'lyrics_generation_failed' });
+    const invalidEroqKey = Boolean(process.env.EROQ_API_KEY && !process.env.LYRICS_API_KEY && !process.env.OPENAI_API_KEY && /unknown or has been revoked|invalid api key/i.test(error.message || ''));
+    const publicError = invalidEroqKey ? 'eroq_api_key_invalid' : (error.message || 'lyrics_generation_failed');
+    console.error('lyrics preparation failed:', publicError);
+    res.status(invalidEroqKey ? 503 : (error.status || 500)).json({ error: publicError });
   }
 });
 
