@@ -27,7 +27,7 @@ function getLlmConfig() {
   };
 }
 
-async function askLyricsModel(messages, maxTokens = 1800) {
+async function askLyricsModel(messages, maxTokens = 1200) {
   const config = getLlmConfig();
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: 'POST',
@@ -108,7 +108,7 @@ router.post(['/lyrics/prepare', '/lyrics/generate'], async (req, res) => {
     const lyrics = await askLyricsModel([
       { role: 'system', content: `Tu es parolier multilingue pour IASONO. Écris des paroles destinées à être CHANTÉES en ${targetName} (code ${target}). L'utilisateur peut avoir écrit son idée en français : cela ne change jamais la langue cible. Conserve les noms propres, les relations, les événements et le sens de l'histoire. ${mode === 'generate' ? 'Crée des paroles originales structurées (couplets, refrain, éventuellement pont).' : 'Adapte/traduis les paroles fournies sans en perdre le sens ni les éléments importants.'} N'ajoute aucune phrase en français ou en anglais, sauf nom propre ou expression explicitement demandée. N'invente pas de traduction si tu ne maîtrises pas la langue : indique clairement dans une courte ligne [TRADUCTION À VÉRIFIER PAR UN LOCUTEUR NATIF] avant les paroles si nécessaire. Réponds uniquement avec les paroles, sans explication. Ne prétends pas garantir une prononciation parfaite.` },
       { role: 'user', content: JSON.stringify(context) }
-    ], 2200);
+    ], 1200);
     res.json({
       lyrics, lyrics_language: target, source_language: suppliedLyrics ? 'user_supplied' : 'fr',
       qa_status: ['fr', 'en'].includes(target) ? 'draft' : 'experimental',
