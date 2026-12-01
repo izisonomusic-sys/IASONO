@@ -41,6 +41,7 @@ async function syncGeneration(track,job){
     const patch={status,failed_reason:provider.error?.message||null,updated_at:new Date().toISOString(),...(permanentUrl?{audio_url:permanentUrl}:audioUrl?{audio_url:audioUrl}:{})};
     const updated=(await db.update('tracks',patch,`id=eq.${encodeURIComponent(track.id)}`,'*'))?.[0]||track;
     await db.update('generation_jobs',{status,response:provider,error:provider.error?.message||null,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(job.id)}`,'id,status');
+    if(status==='failed'&&track.status!=='failed') await rpc('refund_generation_credits',{p_user_id:track.user_id,p_amount:GENERATION_COST});
     return {...updated,providerStatus:status,done:TERMINAL.has(status)};
   }
   try{
@@ -106,7 +107,7 @@ router.post('/generate',async(req,res)=>{
     if(String(prompt).length>1200||String(lyrics).length>5000)return res.status(400).json({error:'input_too_long'});
     if(Number(duration)<15||Number(duration)>420)return res.status(400).json({error:'duration_invalid'});
     const db=getAdmin();
-    const active=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&status=in.(preparing,queued,running,streaming)`);if(active>=MAX_ACTIVE_PER_USER)return res.status(429).json({error:'too_many_active_generations',max:MAX_ACTIVE_PER_USER});
+    const active=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&status=in.(preparing,queued,running,streaming,processing)`);if(active>=MAX_ACTIVE_PER_USER)return res.status(429).json({error:'too_many_active_generations',max:MAX_ACTIVE_PER_USER});
     const day=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&created_at=gte.${encodeURIComponent(new Date(Date.now()-24*60*60*1000).toISOString())}`);if(day>=MAX_DAILY_GENERATIONS)return res.status(429).json({error:'daily_generation_limit',max:MAX_DAILY_GENERATIONS});
     const p=await getProfile(db,user);const debited=await rpc('consume_generation_credits',{p_user_id:user.id,p_amount:GENERATION_COST});
     if(!debited?.success)return res.status(402).json({error:'insufficient_credits',credits:debited?.credits??p.credits,required:GENERATION_COST});debit=true;
