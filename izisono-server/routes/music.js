@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { requireUser, createAdminDb } from '../supabase.js';
+import { eroqRequest, startEroqSong } from '../providers/eroq.js';
 
 const router = express.Router();
 const MUREKA_BASE = 'https://api.mureka.ai';
@@ -10,12 +11,14 @@ const MAX_ACTIVE_PER_USER = 2;
 const MAX_DAILY_GENERATIONS = 12;
 const IP_WINDOW_MS = 60_000;
 const IP_MAX_GENERATIONS = 3;
+const MUREKA_VOCAL_LANGUAGES = new Set(['fr','en','ja','ko','pt','es','de','it','ru','zh']);
+const MUREKA_LANGUAGE_NAMES = { fr:'French', en:'English', ja:'Japanese', ko:'Korean', pt:'Portuguese', es:'Spanish', de:'German', it:'Italian', ru:'Russian', zh:'Chinese' };
 const ipHits = new Map();
 
 const titleFromPrompt=(prompt,occasion)=>{const first=String(prompt||'').trim().replace(/\s+/g,' ');return first?first.slice(0,48)+(first.length>48?'…':''):(occasion?`Chanson ${occasion}`:'Ma création izisono')};
 function murekaHeaders(){if(!process.env.MUREKA_API_KEY)throw Object.assign(new Error('mureka_api_key_missing'),{status:500});return{Authorization:`Bearer ${process.env.MUREKA_API_KEY}`,'Content-Type':'application/json',Accept:'application/json'}}
 async function mureka(path,options={}){const r=await fetch(`${MUREKA_BASE}${path}`,{...options,headers:{...murekaHeaders(),...(options.headers||{})}});const text=await r.text();let d;try{d=JSON.parse(text)}catch{d={raw:text}}if(!r.ok){const e=new Error(d?.error?.message||d?.message||`Mureka HTTP ${r.status}`);e.status=r.status;e.payload=d;throw e}return d}
-function buildPrompt({prompt,genre,mood,language,voice,occasion}){return[genre,mood,voice==='duet'?'duet vocal':`${voice} vocal`,`language: ${language}`,occasion?`occasion: ${occasion}`:'',prompt].filter(Boolean).join(', ').slice(0,1024)}
+function buildPrompt({prompt,genre,mood,language,voice,occasion,instrumental=false}){if(instrumental)return[genre,mood,'instrumental',occasion?`occasion: ${occasion}`:'',prompt].filter(Boolean).join(', ').slice(0,1024);const vocalLanguage=MUREKA_LANGUAGE_NAMES[language]||language;return[genre,mood,voice==='duet'?'duet vocal':`${voice} vocal`,`Sing exclusively in ${vocalLanguage}`,occasion?`occasion: ${occasion}`:'',prompt].filter(Boolean).join(', ').slice(0,1024)}
 function extractChoice(data){const c=data?.choices?.[0]||data?.choice||{};const audioUrl=c.audio_url||c.audioUrl||c.audio?.url||c.audio?.audio_url||c.url||null;const streamUrl=c.stream_url||c.streamUrl||c.audio?.stream_url||c.audio?.streamUrl||null;return{audioUrl:audioUrl||streamUrl||null,streamUrl,songId:String(c.id||c.song_id||c.songId||data?.song_id||'')}}
 function clientIp(req){return String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'unknown').split(',')[0].trim().slice(0,80)}
 function enforceIpRateLimit(req){const now=Date.now(),ip=clientIp(req);const hits=(ipHits.get(ip)||[]).filter(t=>now-t<IP_WINDOW_MS);if(hits.length>=IP_MAX_GENERATIONS)throw Object.assign(new Error('generation_rate_limited'),{status:429,code:'generation_rate_limited'});hits.push(now);ipHits.set(ip,hits);if(ipHits.size>5000){for(const [k,v] of ipHits){if(!v.some(t=>now-t<IP_WINDOW_MS))ipHits.delete(k)}}}
@@ -29,6 +32,18 @@ async function saveAudioPermanently(trackId,userId,audioUrl){if(!audioUrl||!proc
 async function syncGeneration(track,job){
   const db=getAdmin();
   if(!track?.provider_task_id)return track;
+  if(track.provider==='eroq'){
+    const provider=await eroqRequest(`/music/generations/${encodeURIComponent(track.provider_task_id)}`);
+    const audioUrl=provider?.data?.[0]?.url||provider?.audio_url||null;
+    const status=String(provider.status||track.status||'processing');
+    let permanentUrl=null;
+    if(audioUrl&&status==='succeeded')permanentUrl=await saveAudioPermanently(track.id,track.user_id,audioUrl);
+    const patch={status,failed_reason:provider.error?.message||null,updated_at:new Date().toISOString(),...(permanentUrl?{audio_url:permanentUrl}:audioUrl?{audio_url:audioUrl}:{})};
+    const updated=(await db.update('tracks',patch,`id=eq.${encodeURIComponent(track.id)}`,'*'))?.[0]||track;
+    await db.update('generation_jobs',{status,response:provider,error:provider.error?.message||null,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(job.id)}`,'id,status');
+    if(status==='failed'&&track.status!=='failed') await rpc('refund_generation_credits',{p_user_id:track.user_id,p_amount:GENERATION_COST});
+    return {...updated,providerStatus:status,done:TERMINAL.has(status)};
+  }
   try{
     const provider=await mureka(track.instrumental?`/v1/instrumental/query/${track.provider_task_id}`:`/v1/song/query/${track.provider_task_id}`);
     const {audioUrl,streamUrl,songId}=extractChoice(provider);
@@ -46,10 +61,10 @@ async function syncGeneration(track,job){
 }
 
 export async function recoverPendingGenerations(){
-  if(!process.env.MUREKA_API_KEY)return;
+  if(!process.env.MUREKA_API_KEY&&!process.env.EROQ_API_KEY)return;
   try{
     const db=getAdmin();
-    const jobs=await db.select('generation_jobs','?select=id,track_id,user_id,provider_task_id,status&provider=eq.mureka&status=in.(preparing,queued,running,streaming)&limit=100');
+    const jobs=await db.select('generation_jobs','?select=id,track_id,user_id,provider_task_id,status&provider=in.(mureka,eroq)&status=in.(preparing,queued,running,streaming,processing)&limit=100');
     for(const job of jobs||[]){
       const tracks=await db.select('tracks',`?id=eq.${encodeURIComponent(job.track_id)}&select=*`);const track=tracks?.[0];if(!track)continue;
       backgroundPoll(track.id).catch(e=>console.warn('recovery failed',job.id,e.message));
@@ -63,37 +78,60 @@ router.patch('/me',async(req,res)=>{try{const{user}=await requireUser(req);const
 
 router.get('/tracks',async(req,res)=>{try{const{db,user}=await requireUser(req);const rows=await db.select('tracks',`?or=(user_id.eq.${user.id},public.eq.true)&select=*&order=created_at.desc`);res.json({tracks:rows||[]})}catch(e){res.status(e.status||500).json({error:e.message||'tracks_failed'})}});
 
+router.get('/music-capabilities',(_req,res)=>{
+  const languages = ['fr','en','ja','ko','pt','es','de','it','ru','zh','ee','mina','kbp','tem','ife','nawdm','bass','kon','ha','yo','tw'];
+  res.json({
+    provider:'language_router',
+    languages:languages.map(code=>({code,provider:MUREKA_VOCAL_LANGUAGES.has(code)?'mureka':code==='ee'?'eroq':null,vocal_status:MUREKA_VOCAL_LANGUAGES.has(code)?'available':code==='ee'?'experimental':'unsupported',can_generate_vocals:MUREKA_VOCAL_LANGUAGES.has(code)||code==='ee'})),
+    voices:{female:true,male:true,duet:false},
+    note:'Le français et les langues prises en charge sont routés vers Mureka. Le éwé est routé vers Eroq en mode expérimental : sa qualité de chant doit être vérifiée. Les autres langues locales restent indisponibles tant qu’un moteur n’a pas été validé.'
+  });
+});
+
 router.post('/generate',async(req,res)=>{
-  let user,trackId,jobId,debit=false;
+  let user,trackId,jobId,debit=false,providerName='mureka';
   try{
     ({user}=await requireUser(req));
     enforceIpRateLimit(req);
     if(user.email_confirmed_at===null) return res.status(403).json({error:'email_confirmation_required'});
-    const{prompt='',lyrics='',creation_mode='classic',genre='Afrobeat',mood='joyful',language='fr',duration=60,occasion='Autre',voice='female',instrumental=false}=req.body||{};
+    const{prompt='',lyrics='',creation_mode='classic',genre='Afrobeat',mood='joyful',language='fr',vocal_language,lyrics_language,lyrics_approved=false,duration=60,occasion='Autre',voice='female',instrumental=false}=req.body||{};
+    const targetLanguage=String(vocal_language||lyrics_language||language||'fr').toLowerCase();
+    providerName=instrumental||MUREKA_VOCAL_LANGUAGES.has(targetLanguage)?'mureka':targetLanguage==='ee'?'eroq':'mureka';
     const creationMode=['classic','intelligent'].includes(creation_mode)?creation_mode:'classic';
     if(!prompt&&!lyrics)return res.status(400).json({error:'prompt_or_lyrics_required'});
+    if(!instrumental&&!String(lyrics||'').trim())return res.status(400).json({error:'lyrics_required_before_vocal_generation'});
+    if(!instrumental&&lyrics_approved!==true)return res.status(400).json({error:'lyrics_approval_required'});
+    if(!instrumental&&!MUREKA_VOCAL_LANGUAGES.has(targetLanguage)&&targetLanguage!=='ee')return res.status(409).json({error:'vocal_language_not_supported',language:targetLanguage,provider:'language_router',alternatives:['lyrics_preview','instrumental']});
+    if(!instrumental&&providerName==='eroq'&&!process.env.EROQ_API_KEY)return res.status(503).json({error:'eroq_api_key_missing',provider:'eroq'});
+    if(!instrumental&&voice==='duet')return res.status(409).json({error:'duet_not_supported_by_current_provider',provider:providerName,alternatives:['female','male']});
     if(String(prompt).length>1200||String(lyrics).length>5000)return res.status(400).json({error:'input_too_long'});
     if(Number(duration)<15||Number(duration)>420)return res.status(400).json({error:'duration_invalid'});
     const db=getAdmin();
-    const active=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&status=in.(preparing,queued,running,streaming)`);if(active>=MAX_ACTIVE_PER_USER)return res.status(429).json({error:'too_many_active_generations',max:MAX_ACTIVE_PER_USER});
+    const active=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&status=in.(preparing,queued,running,streaming,processing)`);if(active>=MAX_ACTIVE_PER_USER)return res.status(429).json({error:'too_many_active_generations',max:MAX_ACTIVE_PER_USER});
     const day=await db.count('generation_jobs',`?user_id=eq.${encodeURIComponent(user.id)}&created_at=gte.${encodeURIComponent(new Date(Date.now()-24*60*60*1000).toISOString())}`);if(day>=MAX_DAILY_GENERATIONS)return res.status(429).json({error:'daily_generation_limit',max:MAX_DAILY_GENERATIONS});
     const p=await getProfile(db,user);const debited=await rpc('consume_generation_credits',{p_user_id:user.id,p_amount:GENERATION_COST});
     if(!debited?.success)return res.status(402).json({error:'insufficient_credits',credits:debited?.credits??p.credits,required:GENERATION_COST});debit=true;
-    const track={id:crypto.randomUUID(),user_id:user.id,title:titleFromPrompt(prompt,occasion),prompt,lyrics,creation_mode:creationMode,genre,mood,language,duration:Number(duration),voice,instrumental,occasion,provider:'mureka',status:'preparing',public:false};
+    const track={id:crypto.randomUUID(),user_id:user.id,title:titleFromPrompt(prompt,occasion),prompt,lyrics,creation_mode:creationMode,genre,mood,language:targetLanguage,duration:Number(duration),voice,instrumental,occasion,provider:providerName,status:'preparing',public:false};
     await db.insert('tracks',track,'*');trackId=track.id;
-    const job=await db.insert('generation_jobs',{user_id:user.id,track_id:track.id,provider:'mureka',status:'preparing',request:{prompt,lyrics,creation_mode:creationMode,genre,mood,language,duration:Number(duration),occasion,voice,instrumental}},'*');jobId=job?.[0]?.id;
-    let providerResponse;
-    const payload={model:process.env.MUREKA_MODEL||'auto',n:1,prompt:buildPrompt({prompt,genre,mood,language,voice,occasion})};
-    if(instrumental)providerResponse=await mureka('/v1/instrumental/generate',{method:'POST',body:JSON.stringify(payload)});
-    else providerResponse=await mureka('/v1/song/generate',{method:'POST',body:JSON.stringify({...payload,lyrics:String(lyrics||`[Verse]\n${prompt}`).slice(0,5000),...(voice==='male'||voice==='female'?{gender:voice}:{}),stream:true})});
-    const taskId=String(providerResponse.id||providerResponse.task_id||'');if(!taskId)throw new Error('mureka_task_id_missing');
-    await db.update('tracks',{provider_task_id:taskId,status:providerResponse.status||'preparing',updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(track.id)}`,'id,status,provider_task_id');
-    await db.update('generation_jobs',{provider_task_id:taskId,status:providerResponse.status||'preparing',response:providerResponse,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status,provider_task_id');
+    const job=await db.insert('generation_jobs',{user_id:user.id,track_id:track.id,provider:providerName,status:'preparing',request:{prompt,lyrics,creation_mode:creationMode,genre,mood,idea_language:'fr',lyrics_language:targetLanguage,vocal_language:targetLanguage,lyrics_approved,language:targetLanguage,duration:Number(duration),occasion,voice,instrumental}},'*');jobId=job?.[0]?.id;
+    let providerResponse,taskId,providerStatus;
+    if(providerName==='eroq'&&!instrumental){
+      const started=await startEroqSong({lyrics,genre,mood,language:targetLanguage,voice,duration,title:track.title});
+      providerResponse=started.response;taskId=started.id;providerStatus=started.status;
+    }else{
+      const payload={model:process.env.MUREKA_MODEL||'auto',n:1,prompt:buildPrompt({prompt,genre,mood,language:targetLanguage,voice,occasion,instrumental})};
+      if(instrumental)providerResponse=await mureka('/v1/instrumental/generate',{method:'POST',body:JSON.stringify(payload)});
+      else providerResponse=await mureka('/v1/song/generate',{method:'POST',body:JSON.stringify({...payload,lyrics:String(lyrics),...(voice==='male'||voice==='female'?{gender:voice}:{}),stream:true})});
+      taskId=String(providerResponse.id||providerResponse.task_id||'');providerStatus=providerResponse.status||'preparing';
+    }
+    if(!taskId)throw new Error(`${providerName}_task_id_missing`);
+    await db.update('tracks',{provider_task_id:taskId,status:providerStatus,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(track.id)}`,'id,status,provider_task_id');
+    await db.update('generation_jobs',{provider_task_id:taskId,status:providerStatus,response:providerResponse,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status,provider_task_id');
     setTimeout(()=>backgroundPoll(track.id).catch(()=>{}),1000);
-    res.status(202).json({id:track.id,jobId,taskId,status:providerResponse.status||'preparing',credits:(p.credits||0)-GENERATION_COST,title:track.title});
+    res.status(202).json({id:track.id,jobId,taskId,status:providerStatus,provider:providerName,credits:(p.credits||0)-GENERATION_COST,title:track.title});
   }catch(e){
     if(user&&debit){try{await rpc('refund_generation_credits',{p_user_id:user.id,p_amount:GENERATION_COST});if(trackId)await getAdmin().update('tracks',{status:'failed',failed_reason:e.message,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(trackId)}`,'id,status');if(jobId)await getAdmin().update('generation_jobs',{status:'failed',error:e.message,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(jobId)}`,'id,status');}catch(r){console.error('credit rollback failed',r)}}
-    console.error('generation failed',e);res.status(e.status||500).json({error:e.message||'generation_failed',provider:'mureka',details:e.payload})
+    console.error('generation failed',e);res.status(e.status||500).json({error:e.message||'generation_failed',provider:providerName,details:e.payload})
   }
 });
 
