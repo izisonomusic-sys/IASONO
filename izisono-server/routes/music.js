@@ -128,7 +128,7 @@ router.get('/music-capabilities',(_req,res)=>{
     provider:'eroq_primary_mureka_backup',
     primary_provider:'eroq',
     backup_provider:'mureka',
-    languages:languages.map(code=>({code,provider:'eroq',fallback_provider:'mureka',vocal_status:'available_experimental',can_generate_vocals:true,requires_native_review:!['fr','en'].includes(code)})),
+    languages:languages.map(code=>({code,provider:'eroq',fallback_provider:'mureka',vocal_status:['fr','en'].includes(code)?'available':'experimental',can_generate_vocals:true,requires_native_review:!['fr','en'].includes(code)})),
     voices:{female:true,male:true,duet:false},
     note:'Toutes les langues passent d’abord par Eroq Music One. Mureka est utilisé automatiquement en secours si Eroq refuse ou ne peut pas traiter la génération. La prise en charge et la prononciation des langues locales doivent être validées par des locuteurs natifs.'
   });
