@@ -21,8 +21,9 @@ export async function eroqRequest(path, options = {}) {
   try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw }; }
   if (!response.ok) {
     const error = new Error(data?.error?.message || data?.message || `Eroq HTTP ${response.status}`);
-    error.status = response.status === 401 ? 502 : response.status;
-    error.code = data?.error?.code || data?.code || 'eroq_request_failed';
+    error.status = response.status === 401 ? 503 : response.status;
+    error.code = response.status === 401 || /unknown or has been revoked|invalid api key/i.test(error.message) ? 'eroq_api_key_invalid' : (data?.error?.code || data?.code || 'eroq_request_failed');
+    if (error.code === 'eroq_api_key_invalid') error.message = 'eroq_api_key_invalid';
     error.payload = { status: response.status, code: error.code };
     throw error;
   }
