@@ -260,3 +260,31 @@ Provider routing must check the combination `language + voice_mode + model + qua
 - The current generation flow can fall back to the prompt as lyrics. Remove that behavior as part of implementation: prompt-only generation must first create lyrics in the selected target language, then require preview/approval before paid vocal generation.
 - Mureka's documented song-language list does not include Ewe or most of the local-language catalogue, so it cannot be treated as the universal vocal engine.
 
+
+
+## Initial provider landscape review (1 Dec 2026)
+
+This is a shortlist for controlled tests, not a declaration that any provider already meets the African-language requirements.
+
+| Candidate | What official material indicates | Limitation / decision |
+|---|---|---|
+| Google Cloud Lyria 3 Pro | Full-song generation up to 184 seconds, vocal generation, generated or user-provided lyrics, and multi-vocal/duet prompting; published vocal language set is English, German, Spanish, French, Hindi, Japanese, Korean and Portuguese. | Strong candidate for realistic male/female/multi-vocal tests in its published languages. Does not establish Ewe or other African-language support. Preview offering; test commercial terms, latency, cost and output quality before adoption. |
+| Mureka | Song generation API exposes a male/female gender field; published language list covers ten languages, not Ewe. | Keep for supported languages and instrumentals only. Current documented API does not establish a true male+female duet control. |
+| Sunbird AI | Speech/voice API lists African languages including Ewe, Hausa, Yoruba, Fulah, Swahili, Lingala and others, with named male/female speech voices. | This is speech/TTS, not a singing-song generator. Do not use it as evidence of singing capability. It may help with spoken previews or language QA, subject to licensing and consent. |
+| Open-source singing models (e.g. SoulX-Singer) | Research implementations describe high-fidelity singing voice synthesis and cross-lingual timbre transfer. | Research/demo claims and documented training coverage are not proof of production-ready Ewe or pan-African singing. Requires infrastructure, licensing review, evaluation and potentially model adaptation. |
+
+Recommended evaluation sequence:
+1. Use Lyria 3 Pro as an early benchmark for naturalness, musical quality and multi-vocal behavior in its published languages, subject to account access and preview terms.
+2. Keep Mureka for its published supported languages and instrumental generation; do not route unsupported languages to it by default.
+3. Use Sunbird AI only for speech-level language checks, not for song vocals.
+4. Benchmark open-source singing synthesis for research into languages not covered by commercial music APIs.
+5. Run the same blind native-speaker scoring protocol for every language, provider and voice mode. Only promote a language/voice combination after evidence passes the quality threshold.
+
+Provider references:
+- Google Lyria 3 model card: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/lyria/lyria-3
+- Google Lyria music generation API: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/generate-music
+- Google Lyria prompt guide (duets and vocal controls): https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/music/music-gen-prompt-guide
+- Mureka FAQ: https://platform.mureka.ai/docs/en/faq.html
+- Mureka song generation API: https://platform.mureka.ai/docs/api/operations/post-v1-song-generate.html
+- Sunbird AI language/voice catalogue: https://api.sunbird.ai/tutorial
+- SoulX-Singer research implementation: https://github.com/Soul-AILab/SoulX-Singer
