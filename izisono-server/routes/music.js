@@ -166,7 +166,22 @@ router.post('/generate',async(req,res)=>{
       }catch(eroqError){
         console.warn('Eroq primary unavailable at submit; trying Mureka backup:',eroqError.message);
         providerName='mureka';
-        const started=await startMurekaSong(track);
+        let started;
+        try {
+          started=await startMurekaSong(track);
+        } catch (murekaError) {
+          const bothQuota=/credit|balance|quota|billing/i.test(String(eroqError.message||''))&&/credit|balance|quota|billing/i.test(String(murekaError.message||''));
+          const combined=Object.assign(new Error(bothQuota?'music_providers_quota_insufficient':'music_providers_unavailable'),{
+            status:503,
+            payload:{
+              primary_provider:'eroq',
+              primary_error:String(eroqError.message||'eroq_unavailable').slice(0,300),
+              backup_provider:'mureka',
+              backup_error:String(murekaError.message||'mureka_unavailable').slice(0,300)
+            }
+          });
+          throw combined;
+        }
         providerResponse={...started.response,fallback_from:'eroq',fallback_reason:String(eroqError.message||'eroq_unavailable').slice(0,300)};
         taskId=started.taskId;providerStatus=started.status;
       }
