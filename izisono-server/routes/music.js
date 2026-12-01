@@ -158,6 +158,26 @@ async function backgroundPoll(trackId){
 
 router.get('/generation/:trackId',async(req,res)=>{try{const{user}=await requireUser(req);const rows=await getAdmin().select('tracks',`?id=eq.${encodeURIComponent(req.params.trackId)}&user_id=eq.${encodeURIComponent(user.id)}&select=*`);const track=rows?.[0];if(!track)return res.status(404).json({error:'not_found'});const jobs=await getAdmin().select('generation_jobs',`?track_id=eq.${encodeURIComponent(track.id)}&user_id=eq.${encodeURIComponent(user.id)}&select=*&order=created_at.desc&limit=1`);const job=jobs?.[0];if(track.provider_task_id&&job&&!TERMINAL.has(track.status))return res.json(await syncGeneration(track,job));res.json({...track,providerStatus:track.status,done:TERMINAL.has(track.status)});}catch(e){res.status(e.status||500).json({error:e.message||'generation_status_failed'})}});
 
+router.get('/tracks/:id/download',async(req,res)=>{
+  try{
+    const{user}=await requireUser(req);
+    const rows=await getAdmin().select('tracks',`?id=eq.${encodeURIComponent(req.params.id)}&user_id=eq.${encodeURIComponent(user.id)}&select=id,title,audio_url,status`);
+    const track=rows?.[0];
+    if(!track)return res.status(404).json({error:'not_found'});
+    if(track.status!=='succeeded'||!track.audio_url)return res.status(409).json({error:'audio_not_ready'});
+    let source;try{source=new URL(track.audio_url)}catch{return res.status(502).json({error:'audio_url_invalid'})}
+    if(source.protocol!=='https:')return res.status(502).json({error:'audio_url_invalid'});
+    const upstream=await fetch(source,{signal:AbortSignal.timeout(30000)});
+    if(!upstream.ok)return res.status(502).json({error:'audio_source_unavailable'});
+    const type=upstream.headers.get('content-type')||'audio/mpeg';
+    if(!type.startsWith('audio/')&&type!=='application/octet-stream')return res.status(502).json({error:'audio_source_invalid'});
+    const bytes=Buffer.from(await upstream.arrayBuffer());
+    if(!bytes.length||bytes.length>50*1024*1024)return res.status(502).json({error:'audio_file_size_invalid'});
+    const filename=(String(track.title||'izisono-chanson').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,70)||'izisono-chanson')+'.mp3';
+    res.set({'Content-Type':type,'Content-Length':String(bytes.length),'Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+    res.status(200).send(bytes);
+  }catch(e){console.error('track download failed',e);res.status(e.status||502).json({error:e.message||'download_failed'})}
+});
 router.patch('/tracks/:id',async(req,res)=>{try{const{user}=await requireUser(req);const allowed={};if(typeof req.body.public==='boolean')allowed.public=req.body.public;if(typeof req.body.title==='string')allowed.title=req.body.title.slice(0,120);if(!Object.keys(allowed).length)return res.status(400).json({error:'no_changes'});const rows=await getAdmin().update('tracks',{...allowed,updated_at:new Date().toISOString()},`id=eq.${encodeURIComponent(req.params.id)}&user_id=eq.${encodeURIComponent(user.id)}`,'*');if(!rows?.[0])return res.status(404).json({error:'not_found'});res.json(rows[0])}catch(e){res.status(e.status||500).json({error:e.message||'update_failed'})}});
 router.delete('/tracks/:id',async(req,res)=>{try{const{user}=await requireUser(req);await getAdmin().remove('tracks',`id=eq.${encodeURIComponent(req.params.id)}&user_id=eq.${encodeURIComponent(user.id)}`);res.json({ok:true})}catch(e){res.status(e.status||500).json({error:e.message||'delete_failed'})}});
 router.get('/occasions',(_req,res)=>res.json({occasions:[['birthday','🎂','Anniversaire'],['wedding','💒','Mariage'],['love','💕','Déclaration'],['success','🎓','Réussite'],['party','🎉','Fête'],['tribute','🕯️','Hommage'],['encouragement','💪','Encouragement'],['other','✨','Autre']].map(([id,icon,name])=>({id,icon,name}))}));
