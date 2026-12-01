@@ -309,3 +309,5 @@ body.auth-open{overflow:hidden}
 .lyrics-approval{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:9px;margin-top:12px;font-size:12px;font-weight:600!important;color:#5d5148}
 .lyrics-approval input{width:18px;height:18px;accent-color:var(--accent)}
 @media(max-width:560px){.story-details-grid{grid-template-columns:1fr}.prompt-preview-wrap{padding:12px}}
+
+.language-capability-note{display:block;grid-column:1/-1;color:#8a573d;font-size:12px;line-height:1.5;padding:9px 11px;background:#fff5ef;border-radius:10px}
