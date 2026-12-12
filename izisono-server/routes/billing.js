@@ -140,7 +140,7 @@ async function saspay(path,{method='GET',body,idempotencyKey}={}){
   const url=new URL(saspayBase()+(path.startsWith('/')?path:'/'+path));
   const response=await fetch(url,{method,headers:{Authorization:'Bearer '+key,Accept:'application/json','Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});
   const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{data={message:raw};}
-  if(!response.ok||data?.success===false)throw Object.assign(new Error(data?.error?.message||data?.message||data?.detail||'saspay_request_failed'),{status:response.status||502,payload:data});
+  if(!response.ok||data?.success===false){const providerCode=data?.error?.code||data?.code||data?.error_code||null;const providerMessage=data?.error?.message||data?.message||data?.detail||null;throw Object.assign(new Error(providerMessage||`SasPay HTTP ${response.status}`),{status:response.status||502,providerCode,payload:data});}
   return data;
 }
 function unwrapSasPay(value){const data=value?.data&&typeof value.data==='object'?value.data:value;return data?.payment&&typeof data.payment==='object'?data.payment:data?.transaction&&typeof data.transaction==='object'?data.transaction:data;}
@@ -281,7 +281,7 @@ router.get('/plans',async(req,res)=>{
       methods=sasPayNetworks(response).map(n=>({...n,country}));
       if(!methods.length)paymentMethodsError='saspay_networks_empty';
     }catch(error){
-      console.error('SasPay networks unavailable while loading plans:',error.message);
+      console.error('SasPay networks unavailable while loading plans:',{httpStatus:error.status||null,providerCode:error.providerCode||null,message:error.message||'unknown_error'});
       methods=[];
       paymentMethodsError=error.message||'payment_methods_unavailable';
     }
