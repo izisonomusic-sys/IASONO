@@ -187,7 +187,9 @@ async function startSasPayCheckout(user,body){
   const methods=await saspay('/networks/?country='+encodeURIComponent(country));
   const selected=sasPayNetworks(methods).find(n=>n.code===network);
   if(!selected)throw Object.assign(new Error('invalid_payment_method_for_country'),{status:400});
-  const extraCode=String(body?.extra_code||'').trim();\n  if(selected.requiresCode&&!extraCode)throw Object.assign(new Error('payment_confirmation_code_required'),{status:400});\n  const phone=normalizeSasPayPhone(body?.phone,country),email=String(user.email||'').trim();
+  const extraCode=String(body?.extra_code||'').trim();
+  if(selected.requiresCode&&!extraCode)throw Object.assign(new Error('payment_confirmation_code_required'),{status:400});
+  const phone=normalizeSasPayPhone(body?.phone,country),email=String(user.email||'').trim();
   const fullName=(email.split('@')[0]||'Utilisateur').replace(/[^a-zA-ZÀ-ÿ0-9 _-]/g,' ').trim()||'Utilisateur';
   const nameParts=fullName.split(/\s+/),orderId=crypto.randomUUID();
   const payload={amount:Number(plan.price).toFixed(2),currency:PAYMENT_CURRENCY,country,network,description:'izisono — '+plan.name+' — '+plan.credits+' Notes',customer:{email,first_name:nameParts[0]||'Utilisateur',last_name:nameParts.slice(1).join(' ')||'IASONO',phone},...(selected.requiresCode?{otp:extraCode}:{}),metadata:{order_id:orderId,user_id:user.id,plan_id:plan.id,credits:plan.credits,product:'izisono_notes',country}};
