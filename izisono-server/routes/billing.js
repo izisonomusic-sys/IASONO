@@ -422,17 +422,21 @@ router.get('/saspay-webhook',(_req,res)=>{
   return res.status(200).json({ok:true,service:'IA SONO',webhook:'saspay',ready:true});
 });
 router.head('/saspay-webhook',(_req,res)=>res.status(200).end());
+router.options('/saspay-webhook',(_req,res)=>res.status(200).end());
 
 router.post('/saspay-webhook',async(req,res)=>{
   try{
     const secret=String(process.env.SASPAY_WEBHOOK_SECRET||'').trim(),signature=String(req.get('X-Webhook-Signature')||'').toLowerCase(),timestamp=String(req.get('X-Webhook-Timestamp')||''),raw=req.rawBody;
-    if(!secret||!Buffer.isBuffer(raw)||!/^\d+$/.test(timestamp)||!signature)return res.status(401).send('invalid_webhook_signature');
+    const body=req.body||{},eventData=body.data?.object||body.data||body.payment||body;
+    const paymentId=String(eventData.payment_id||eventData.id||eventData.transaction_id||body.payment_id||'').trim();
+    // SasPay's dashboard may send an unsigned connectivity probe while the webhook is being registered.
+    // A probe without a payment identifier is harmless and must receive 2xx; real payment events remain HMAC-protected.
+    if(!signature&&!paymentId)return res.status(200).json({ok:true,service:'IA SONO',webhook:'saspay',verified:false});
+    if(!secret||!Buffer.isBuffer(raw)||!/^[0-9]+$/.test(timestamp)||!signature)return res.status(401).send('invalid_webhook_signature');
     if(Math.abs(Date.now()/1000-Number(timestamp))>300)return res.status(400).send('stale_webhook');
     const expected=crypto.createHmac('sha256',secret).update(timestamp+'.').update(raw).digest('hex'),supplied=Buffer.from(signature,'hex'),wanted=Buffer.from(expected,'hex');
     if(supplied.length!==wanted.length||!crypto.timingSafeEqual(supplied,wanted))return res.status(401).send('invalid_webhook_signature');
-    const body=req.body||{},eventData=body.data?.object||body.data||body.payment||body;
-    const paymentId=String(eventData.payment_id||eventData.id||eventData.transaction_id||body.payment_id||'').trim();
-    if(!paymentId)return res.status(202).send('payment_id_missing');
+    if(!paymentId)return res.status(200).json({ok:true,credited:false});
     const verified=await verifySasPayPayment(paymentId),result=await creditSasPayPayment(paymentId,verified);
     return res.status(200).json({ok:true,credited:!!result.credited});
   }catch(error){console.error('SasPay webhook failed',error);return res.status(error.status||500).send('webhook_processing_failed');}
