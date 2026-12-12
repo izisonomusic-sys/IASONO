@@ -1,4 +1,4 @@
-const CACHE='izisono-v26-mobile-nav';
+const CACHE='izisono-v27-credit-checkout';
 const SHELL=['/','/index.html','/styles.css','/script.js','/manifest.webmanifest','/assets/izisono-logo.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()).catch(()=>{}))});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{
