@@ -149,7 +149,7 @@ function sasPayNetworks(value){
   const list=Array.isArray(raw)?raw:Array.isArray(raw?.results)?raw.results:Array.isArray(raw?.networks)?raw.networks:[];
   return list.filter(n=>n&&(n.is_active===undefined||n.is_active===true)&&(!n.status||String(n.status).toLowerCase()==='active')).map(n=>{
     const code=String(n.code||n.network_code||n.slug||n.id||'').trim();if(!code)return null;
-    return {code,name:String(n.name||n.display_name||n.label||code),short:String(n.short_name||n.name||n.display_name||code),country:String(n.country||n.country_code||'').toUpperCase(),icon:'📱'};
+    return {code,name:String(n.name||n.display_name||n.label||code),short:String(n.short_name||n.name||n.display_name||code),country:String(n.country||n.country_code||'').toUpperCase(),icon:'📱',requiresCode:!!n.otp_required,codeLabel:n.otp_required?'Code OTP opérateur':'',codeHint:String(n.otp_instructions||'')};
   }).filter(Boolean);
 }
 function normalizeSasPayPhone(value,country){
@@ -187,10 +187,10 @@ async function startSasPayCheckout(user,body){
   const methods=await saspay('/networks/?country='+encodeURIComponent(country));
   const selected=sasPayNetworks(methods).find(n=>n.code===network);
   if(!selected)throw Object.assign(new Error('invalid_payment_method_for_country'),{status:400});
-  const phone=normalizeSasPayPhone(body?.phone,country),email=String(user.email||'').trim();
+  const extraCode=String(body?.extra_code||'').trim();\n  if(selected.requiresCode&&!extraCode)throw Object.assign(new Error('payment_confirmation_code_required'),{status:400});\n  const phone=normalizeSasPayPhone(body?.phone,country),email=String(user.email||'').trim();
   const fullName=(email.split('@')[0]||'Utilisateur').replace(/[^a-zA-ZÀ-ÿ0-9 _-]/g,' ').trim()||'Utilisateur';
   const nameParts=fullName.split(/\s+/),orderId=crypto.randomUUID();
-  const payload={amount:Number(plan.price).toFixed(2),currency:PAYMENT_CURRENCY,country,network,description:'izisono — '+plan.name+' — '+plan.credits+' Notes',customer:{email,first_name:nameParts[0]||'Utilisateur',last_name:nameParts.slice(1).join(' ')||'IASONO',phone},metadata:{order_id:orderId,user_id:user.id,plan_id:plan.id,credits:plan.credits,product:'izisono_notes',country}};
+  const payload={amount:Number(plan.price).toFixed(2),currency:PAYMENT_CURRENCY,country,network,description:'izisono — '+plan.name+' — '+plan.credits+' Notes',customer:{email,first_name:nameParts[0]||'Utilisateur',last_name:nameParts.slice(1).join(' ')||'IASONO',phone},...(selected.requiresCode?{otp:extraCode}:{}),metadata:{order_id:orderId,user_id:user.id,plan_id:plan.id,credits:plan.credits,product:'izisono_notes',country}};
   const response=await saspay('/payments/softpay/',{method:'POST',body:payload,idempotencyKey:orderId});
   const payment=unwrapSasPay(response),paymentId=String(payment.id||payment.payment_id||payment.transaction_id||'');
   if(!paymentId)throw Object.assign(new Error('saspay_payment_id_missing'),{status:502,payload:response});
