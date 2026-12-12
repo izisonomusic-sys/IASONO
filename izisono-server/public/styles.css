@@ -323,3 +323,20 @@ body.auth-open{overflow:hidden}
 .creation-mode-btn.active>span{background:#ffe9de}
 .story-details[hidden],#generatePromptBtn[hidden],#promptExamples[hidden]{display:none!important}
 @media(max-width:600px){.creation-mode-switch{grid-template-columns:1fr;gap:9px;margin-bottom:16px}.creation-mode-btn{padding:13px}.creation-mode-btn b{font-size:13px}}
+
+/* Parcours de création en deux étapes — page d’accueil */
+.workflow-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.workflow-choice-card{display:grid;grid-template-columns:48px 1fr;grid-template-rows:auto auto;gap:5px 13px;align-items:center;text-align:left;padding:20px;border:1px solid var(--line);border-radius:18px;background:#fff;color:var(--ink);cursor:pointer}
+.workflow-choice-card>span{grid-row:1/3;width:48px;height:48px;display:grid;place-items:center;border-radius:14px;background:#fff0e9;font-size:24px}
+.workflow-choice-card b{font-size:16px}.workflow-choice-card small{color:var(--muted);line-height:1.5}
+.workflow-choice-card:hover{border-color:var(--accent);box-shadow:0 8px 24px #e85d2a18}
+.workflow-panel[hidden],.workflow-choice[hidden]{display:none!important}
+.workflow-panel-head,.workflow-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.workflow-extra-fields{display:grid;gap:12px;align-content:start}
+.workflow-extra-fields label,.lyrics-field{display:grid;gap:7px;font-weight:700}
+.workflow-extra-fields textarea,.lyrics-field textarea{min-height:85px}
+.workflow-actions{justify-content:flex-start;flex-wrap:wrap;margin-top:18px}
+.selected-prompt-summary{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#faf8f3;color:var(--muted);font-size:13px;white-space:pre-wrap;max-height:100px;overflow:auto;margin-bottom:18px}
+.lyrics-field{margin:12px 0}
+#generateLyricsBtn{margin:8px 0}
+@media(max-width:650px){.workflow-choice{grid-template-columns:1fr}.workflow-choice-card{padding:16px}.workflow-panel-head{align-items:flex-start;flex-wrap:wrap}.form-grid{grid-template-columns:1fr}}
