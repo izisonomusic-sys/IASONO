@@ -143,7 +143,7 @@ async function saspay(path,{method='GET',body,idempotencyKey}={}){
   if(!response.ok||data?.success===false)throw Object.assign(new Error(data?.error?.message||data?.message||data?.detail||'saspay_request_failed'),{status:response.status||502,payload:data});
   return data;
 }
-function unwrapSasPay(value){return value?.data&&typeof value.data==='object'?value.data:value;}
+function unwrapSasPay(value){const data=value?.data&&typeof value.data==='object'?value.data:value;return data?.payment&&typeof data.payment==='object'?data.payment:data?.transaction&&typeof data.transaction==='object'?data.transaction:data;}
 function sasPayNetworks(value){
   const raw=value?.data??value;
   const list=Array.isArray(raw)?raw:Array.isArray(raw?.results)?raw.results:Array.isArray(raw?.networks)?raw.networks:[];
@@ -173,7 +173,7 @@ async function creditSasPayPayment(paymentId,verifiedPayload=null){
   if(!row||row.gateway!=='saspay')throw new Error('saspay_payment_record_not_found');
   const p=unwrapSasPay(verifiedPayload||await verifySasPayPayment(paymentId));
   const status=String(p.status||p.transaction_status||p.payment_status||'').toUpperCase();
-  if(!['SUCCESS','PAID','COMPLETED'].includes(status))return {credited:false,status:status.toLowerCase()||'pending',paymentId};
+  if(!['SUCCESS','SUCCESSFUL','PAID','COMPLETE','COMPLETED'].includes(status))return {credited:false,status:status.toLowerCase()||'pending',paymentId};
   if(String(p.currency||row.currency||'').toUpperCase()!==PAYMENT_CURRENCY)throw new Error('payment_currency_invalid');
   const amount=Number(p.amount??p.amounts?.requested??row.amount);
   if(!Number.isFinite(amount)||Math.round(amount)!==Number(row.amount))throw new Error('payment_amount_invalid');
