@@ -153,7 +153,19 @@ async function pollPaymentStatus(paymentId){
   }
   toast('La demande est encore en cours. Valide le paiement sur ton téléphone ; ton solde sera actualisé automatiquement après confirmation.');
 }
-function showPage(page,{updateUrl=true,behavior='smooth'}={}){const pages=['profile','notes','payment'];pages.forEach(id=>{const el=$('#'+id);if(el)el.hidden=id!==page});const isAccount=pages.includes(page);document.querySelectorAll('main>section').forEach(x=>x.hidden=isAccount);if(!isAccount)pages.forEach(id=>{const el=$('#'+id);if(el)el.hidden=true});if(updateUrl){history.replaceState({izisonoPage:page},'',location.pathname+(page&&page!=='home'?`#${page}`:'#top'));}requestAnimationFrame(()=>{const el=$('#'+page);if(el)el.scrollIntoView({behavior,block:'start'});});if(page==='notes'){loadCredits();loadPlans();}if(page==='profile'){renderProfile();loadCredits();}if(page==='payment'){loadPlans();}}
+function showPage(page,{updateUrl=true,behavior='smooth'}={}){
+  const pages=['profile','notes','payment'];
+  const isAccount=pages.includes(page);
+  // Hide public sections first, then reveal the selected account section.
+  // The old order hid #notes again because it is a child of <main>.
+  document.querySelectorAll('main>section').forEach(section=>{section.hidden=isAccount;});
+  pages.forEach(id=>{const el=$('#'+id);if(el)el.hidden=id!==page;});
+  if(updateUrl)history.replaceState({izisonoPage:page},'',location.pathname+(page&&page!=='home'?'#'+page:'#top'));
+  requestAnimationFrame(()=>{const el=$('#'+page);if(el&&!el.hidden)el.scrollIntoView({behavior,block:'start'});});
+  if(page==='notes'){loadCredits();loadPlans();}
+  if(page==='profile'){renderProfile();loadCredits();}
+  if(page==='payment'){loadPlans();}
+}
 function restoreMain({updateUrl=true,behavior='smooth',preserveScroll=false}={}){['profile','notes','payment'].forEach(id=>{const el=$('#'+id);if(el)el.hidden=true});document.querySelectorAll('main>section').forEach(x=>x.hidden=false);if(updateUrl)history.replaceState({izisonoPage:'top'},'',location.pathname+'#top');if(!preserveScroll)requestAnimationFrame(()=>window.scrollTo({top:0,behavior}));}
 function renderProfile(){if(!state.user)return;const email=state.user.email||'';const name=state.profile?.display_name||localStorage.getItem('izisono_profile_name')||email.split('@')[0]||'Utilisateur';const initial=name.charAt(0).toUpperCase();$('#profileName').textContent=name;$('#profileEmail').textContent=email;$('#profileAvatar').textContent=initial;$('#profileNotes').textContent=state.profile?.credits??0;const input=$('#profileDisplayName');if(input&&document.activeElement!==input)input.value=name;const created=state.user.created_at?new Date(state.user.created_at):new Date();$('#profileMember').textContent=`Membre depuis ${created.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}`;}
 async function saveProfile(){if(!state.user)return login();const input=$('#profileDisplayName'),hint=$('#profileSaveHint'),btn=$('#saveProfileBtn');const display_name=(input?.value||'').trim();if(!display_name)return toast('Entre un nom ou un pseudo.');if(btn){btn.disabled=true;btn.textContent='Enregistrement�';}try{const d=await api('/me',{method:'PATCH',body:JSON.stringify({display_name})});state.profile={...(state.profile||{}),...d};localStorage.setItem('izisono_profile_name',display_name);renderProfile();renderAuth();if(hint)hint.textContent='Profil enregistr�.';toast('Profil mis � jour.');}catch(e){if(hint)hint.textContent=e.message||'Erreur';toast(e.message||'Impossible de mettre � jour le profil.');}finally{if(btn){btn.disabled=false;btn.textContent='Enregistrer';}}}
