@@ -415,6 +415,14 @@ router.get('/verify/:paymentId',async(req,res)=>{
   }catch(e){res.status(e.status||500).json({error:e.message||'payment_verification_failed'});}
 });
 
+// SasPay may probe the callback URL with GET/HEAD before accepting it.
+// Keep these checks public; POST remains protected by the HMAC signature.
+router.get('/saspay-webhook',(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  return res.status(200).json({ok:true,service:'IA SONO',webhook:'saspay',ready:true});
+});
+router.head('/saspay-webhook',(_req,res)=>res.status(200).end());
+
 router.post('/saspay-webhook',async(req,res)=>{
   try{
     const secret=String(process.env.SASPAY_WEBHOOK_SECRET||'').trim(),signature=String(req.get('X-Webhook-Signature')||'').toLowerCase(),timestamp=String(req.get('X-Webhook-Timestamp')||''),raw=req.rawBody;
