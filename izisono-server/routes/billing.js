@@ -126,6 +126,78 @@ async function paydunyaSoftPay(path, payload){
   }
   return data;
 }
+
+function saspayBase(){
+  const configured=String(process.env.SASPAY_BASE_URL||'').trim();
+  if(configured)return configured.replace(/\/$/,'');
+  return String(process.env.SASPAY_ENVIRONMENT||'sandbox').toLowerCase()==='live'?'https://api.saspay.me/api/v1':'https://sandbox-api.saspay.me/api/v1';
+}
+function saspayConfigured(){return !!String(process.env.SASPAY_API_KEY||'').trim();}
+function activePaymentProvider(){return saspayConfigured()?'saspay':'paydunya';}
+async function saspay(path,{method='GET',body,idempotencyKey}={}){
+  const key=String(process.env.SASPAY_API_KEY||'').trim();
+  if(!key)throw Object.assign(new Error('saspay_api_key_missing'),{status:503});
+  const url=new URL(saspayBase()+(path.startsWith('/')?path:'/'+path));
+  const response=await fetch(url,{method,headers:{Authorization:'Bearer '+key,Accept:'application/json','Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(25000)});
+  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{data={message:raw};}
+  if(!response.ok||data?.success===false)throw Object.assign(new Error(data?.error?.message||data?.message||data?.detail||'saspay_request_failed'),{status:response.status||502,payload:data});
+  return data;
+}
+function unwrapSasPay(value){return value?.data&&typeof value.data==='object'?value.data:value;}
+function sasPayNetworks(value){
+  const raw=value?.data??value;
+  const list=Array.isArray(raw)?raw:Array.isArray(raw?.results)?raw.results:Array.isArray(raw?.networks)?raw.networks:[];
+  return list.filter(n=>n&&(n.is_active===undefined||n.is_active===true)&&(!n.status||String(n.status).toLowerCase()==='active')).map(n=>{
+    const code=String(n.code||n.network_code||n.slug||n.id||'').trim();if(!code)return null;
+    return {code,name:String(n.name||n.display_name||n.label||code),short:String(n.short_name||n.name||n.display_name||code),country:String(n.country||n.country_code||'').toUpperCase(),icon:'📱'};
+  }).filter(Boolean);
+}
+function normalizeSasPayPhone(value,country){
+  const digits=String(value||'').replace(/\D/g,'');const dial=COUNTRIES.find(c=>c.code===country)?.dial||'';
+  if(!digits||!dial)throw Object.assign(new Error('invalid_phone_number'),{status:400});
+  const national=digits.startsWith(dial)?digits.slice(dial.length):digits.replace(/^0+/,'');
+  if(national.length<7||national.length>12)throw Object.assign(new Error('invalid_phone_number'),{status:400});
+  return '+'+dial+national;
+}
+async function createSasPayTransaction({userId,paymentId,plan,method,rawPayload,status='initiated'}){
+  return rpc('record_paydunya_transaction',{p_user_id:userId,p_payment_id:paymentId,p_plan_id:plan.id,p_amount:plan.price,p_currency:PAYMENT_CURRENCY,p_credits:plan.credits,p_status:status,p_method:method||null,p_gateway:'saspay',p_raw_payload:rawPayload||{}});
+}
+async function findSasPayTransaction(paymentId){
+  const rows=await supabaseAdmin('payment_transactions?payment_id=eq.'+encodeURIComponent(paymentId)+'&select=*',{method:'GET'});
+  return Array.isArray(rows)?rows[0]||null:null;
+}
+async function verifySasPayPayment(paymentId){return saspay('/payments/'+encodeURIComponent(paymentId)+'/verify/');}
+async function creditSasPayPayment(paymentId,verifiedPayload=null){
+  if(!paymentId)throw new Error('payment_id_missing');
+  const row=await findSasPayTransaction(paymentId);
+  if(!row||row.gateway!=='saspay')throw new Error('saspay_payment_record_not_found');
+  const p=unwrapSasPay(verifiedPayload||await verifySasPayPayment(paymentId));
+  const status=String(p.status||p.transaction_status||p.payment_status||'').toUpperCase();
+  if(!['SUCCESS','PAID','COMPLETED'].includes(status))return {credited:false,status:status.toLowerCase()||'pending',paymentId};
+  if(String(p.currency||row.currency||'').toUpperCase()!==PAYMENT_CURRENCY)throw new Error('payment_currency_invalid');
+  const amount=Number(p.amount??p.amounts?.requested??row.amount);
+  if(!Number.isFinite(amount)||Math.round(amount)!==Number(row.amount))throw new Error('payment_amount_invalid');
+  const transaction=await rpc('apply_paydunya_payment',{p_user_id:row.user_id,p_payment_id:paymentId,p_plan_id:row.plan_id,p_amount:Number(row.amount),p_currency:PAYMENT_CURRENCY,p_credits:Number(row.credits),p_status:'completed',p_method:row.method||null,p_gateway:'saspay',p_raw_payload:p});
+  return transaction||{credited:false,status:'completed',paymentId};
+}
+async function startSasPayCheckout(user,body){
+  const plan=PLANS.find(p=>p.id===body?.plan),country=String(body?.country||'TG').toUpperCase(),network=String(body?.payment_method||'').trim();
+  if(!plan)throw Object.assign(new Error('invalid_plan'),{status:400});
+  if(!network)throw Object.assign(new Error('invalid_payment_method_for_country'),{status:400});
+  const methods=await saspay('/networks/?country='+encodeURIComponent(country));
+  const selected=sasPayNetworks(methods).find(n=>n.code===network);
+  if(!selected)throw Object.assign(new Error('invalid_payment_method_for_country'),{status:400});
+  const phone=normalizeSasPayPhone(body?.phone,country),email=String(user.email||'').trim();
+  const fullName=(email.split('@')[0]||'Utilisateur').replace(/[^a-zA-ZÀ-ÿ0-9 _-]/g,' ').trim()||'Utilisateur';
+  const nameParts=fullName.split(/\s+/),orderId=crypto.randomUUID();
+  const payload={amount:Number(plan.price).toFixed(2),currency:PAYMENT_CURRENCY,country,network,description:'izisono — '+plan.name+' — '+plan.credits+' Notes',customer:{email,first_name:nameParts[0]||'Utilisateur',last_name:nameParts.slice(1).join(' ')||'IASONO',phone},metadata:{order_id:orderId,user_id:user.id,plan_id:plan.id,credits:plan.credits,product:'izisono_notes',country}};
+  const response=await saspay('/payments/softpay/',{method:'POST',body:payload,idempotencyKey:orderId});
+  const payment=unwrapSasPay(response),paymentId=String(payment.id||payment.payment_id||payment.transaction_id||'');
+  if(!paymentId)throw Object.assign(new Error('saspay_payment_id_missing'),{status:502,payload:response});
+  await createSasPayTransaction({userId:user.id,paymentId,plan,method:network,rawPayload:{provider:'saspay_softpay',order_id:orderId,country,network,response},status:'initiated'});
+  const status=String(payment.status||'PENDING').toLowerCase();
+  return {ok:true,payment_id:paymentId,status,pending_confirmation:!['success','paid','completed'].includes(status),message:payment.message||'Demande envoyée. Valide le paiement sur ton téléphone.',plan:{...plan,display_price:displayPrice(plan.price)},display_currency:DISPLAY_CURRENCY,payment_currency:PAYMENT_CURRENCY,payment_provider:'SasPay.me SoftPay',payment_method:network};
+}
 function normalizePhone(value,country){
   const digits=String(value||'').replace(/\D/g,'');
   const dial=COUNTRIES.find(c=>c.code===country)?.dial||'';
@@ -204,20 +276,27 @@ router.get('/plans',(req,res)=>{
     currency:PAYMENT_CURRENCY,
     display_currency:DISPLAY_CURRENCY,
     display_rate:displayRate(),
-    payment_provider:'PayDunya SoftPay',
+    payment_provider:activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
     plans:PLANS.map(p=>({...p,display_price:displayPrice(p.price)})),
     payment_methods:PAYMENT_METHODS.filter(m=>m.country===country)
   });
 });
 
-router.get('/methods',(req,res)=>{
+router.get('/methods',async(req,res)=>{
   const country=String(req.query.country||'TG').toUpperCase();
-  res.json({currency:PAYMENT_CURRENCY,payment_provider:'PayDunya SoftPay',methods:PAYMENT_METHODS.filter(m=>m.country===country)});
+  try{
+    if(activePaymentProvider()==='saspay'){
+      const response=await saspay('/networks/?country='+encodeURIComponent(country));
+      return res.json({currency:PAYMENT_CURRENCY,payment_provider:'SasPay.me SoftPay',methods:sasPayNetworks(response).map(n=>({...n,country}))});
+    }
+    return res.json({currency:PAYMENT_CURRENCY,payment_provider:'PayDunya SoftPay',methods:PAYMENT_METHODS.filter(m=>m.country===country)});
+  }catch(error){return res.status(error.status||502).json({error:error.message||'payment_methods_unavailable'});}
 });
 
 router.post('/checkout',async(req,res)=>{
   try{
     const {user}=await requireUser(req);
+    if(activePaymentProvider()==='saspay')return res.json(await startSasPayCheckout(user,req.body||{}));
     const plan=PLANS.find(p=>p.id===req.body?.plan);
     const country=String(req.body?.country||'TG').toUpperCase();
     const requestedMethod=String(req.body?.payment_method||'togocel');
@@ -283,7 +362,7 @@ router.post('/checkout',async(req,res)=>{
       plan:{...plan,display_price:displayPrice(plan.price)},
       display_currency:DISPLAY_CURRENCY,
       payment_currency:PAYMENT_CURRENCY,
-      payment_provider:'PayDunya SoftPay',
+      payment_provider:activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
       payment_method:requestedMethod,
       ...(softpay?.url?{next_action:{type:'redirect',url:softpay.url}}:{}),
       ...(selected.confirmPath?{confirmation_required:true,confirmation_transaction_id:softpay?.data?.TransactionID||softpay?.data?.transaction_id||null}:{})
@@ -317,6 +396,7 @@ router.post('/wizall-confirm',async(req,res)=>{
 router.get('/verify/:paymentId',async(req,res)=>{
   try{
     const {user}=await requireUser(req);
+    if(activePaymentProvider()==='saspay'){const row=await findSasPayTransaction(req.params.paymentId);if(!row||row.user_id!==user.id)return res.status(403).json({error:'payment_forbidden'});return res.json(await creditSasPayPayment(req.params.paymentId));}
     const verified=await fetchPayment(req.params.paymentId);
     const p=verified?.data||verified||{};
     const meta=p.custom_data||{};
@@ -324,6 +404,21 @@ router.get('/verify/:paymentId',async(req,res)=>{
     const result=await creditFromPayment(req.params.paymentId);
     res.json({status:p.status||'unknown',...result});
   }catch(e){res.status(e.status||500).json({error:e.message||'payment_verification_failed'});}
+});
+
+router.post('/saspay-webhook',async(req,res)=>{
+  try{
+    const secret=String(process.env.SASPAY_WEBHOOK_SECRET||'').trim(),signature=String(req.get('X-Webhook-Signature')||'').toLowerCase(),timestamp=String(req.get('X-Webhook-Timestamp')||''),raw=req.rawBody;
+    if(!secret||!Buffer.isBuffer(raw)||!/^\d+$/.test(timestamp)||!signature)return res.status(401).send('invalid_webhook_signature');
+    if(Math.abs(Date.now()/1000-Number(timestamp))>300)return res.status(400).send('stale_webhook');
+    const expected=crypto.createHmac('sha256',secret).update(timestamp+'.').update(raw).digest('hex'),supplied=Buffer.from(signature,'hex'),wanted=Buffer.from(expected,'hex');
+    if(supplied.length!==wanted.length||!crypto.timingSafeEqual(supplied,wanted))return res.status(401).send('invalid_webhook_signature');
+    const body=req.body||{},eventData=body.data?.object||body.data||body.payment||body;
+    const paymentId=String(eventData.payment_id||eventData.id||eventData.transaction_id||body.payment_id||'').trim();
+    if(!paymentId)return res.status(202).send('payment_id_missing');
+    const verified=await verifySasPayPayment(paymentId),result=await creditSasPayPayment(paymentId,verified);
+    return res.status(200).json({ok:true,credited:!!result.credited});
+  }catch(error){console.error('SasPay webhook failed',error);return res.status(error.status||500).send('webhook_processing_failed');}
 });
 
 router.post('/paydunya-ipn',async(req,res)=>{
