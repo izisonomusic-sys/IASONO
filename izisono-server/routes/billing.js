@@ -270,15 +270,22 @@ async function creditFromPayment(paymentId){
 
 router.get('/countries',(_req,res)=>res.json({countries:COUNTRIES.map(c=>({...c,currency_enabled:true,methods_configured:PAYMENT_METHODS.some(m=>m.country===c.code)}))}));
 
-router.get('/plans',(req,res)=>{
+router.get('/plans',async(req,res)=>{
   const country=String(req.query.country||'TG').toUpperCase();
+  let methods=PAYMENT_METHODS.filter(m=>m.country===country);
+  if(activePaymentProvider()==='saspay'){
+    try{
+      const response=await saspay('/networks/?country='+encodeURIComponent(country));
+      methods=sasPayNetworks(response).map(n=>({...n,country}));
+    }catch(error){return res.status(error.status||502).json({error:error.message||'payment_methods_unavailable'});}
+  }
   res.json({
     currency:PAYMENT_CURRENCY,
     display_currency:DISPLAY_CURRENCY,
     display_rate:displayRate(),
     payment_provider:activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
     plans:PLANS.map(p=>({...p,display_price:displayPrice(p.price)})),
-    payment_methods:PAYMENT_METHODS.filter(m=>m.country===country)
+    payment_methods:methods
   });
 });
 
