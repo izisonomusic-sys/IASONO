@@ -281,7 +281,7 @@ router.get('/plans',async(req,res)=>{
       methods=sasPayNetworks(response).map(n=>({...n,country}));
       if(!methods.length)paymentMethodsError='saspay_networks_empty';
     }catch(error){
-      console.error('SasPay networks unavailable while loading plans:',{httpStatus:error.status||null,providerCode:error.providerCode||null,message:error.message||'unknown_error'});
+      console.error('SasPay networks unavailable while loading plans:',{httpStatus:error.status||null,providerCode:error.providerCode||null,message:error.message||'unknown_error',providerResponse:error.payload?JSON.stringify({message:error.payload.message,detail:error.payload.detail,error:error.payload.error,errors:error.payload.errors,code:error.payload.code,error_code:error.payload.error_code}).slice(0,1400):null});
       methods=[];
       paymentMethodsError=error.message||'payment_methods_unavailable';
     }
