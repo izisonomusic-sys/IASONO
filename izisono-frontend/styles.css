@@ -246,3 +246,34 @@ body.auth-open{overflow:hidden}
 .auth-login-method{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)}
 .auth-login-method input{width:18px;height:18px;accent-color:var(--accent)}
 .auth-login-method small{width:100%;margin-left:26px;font-size:11px}
+
+/* IA SONO — parcours de prompt simplifié */
+.prompt-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 18px}
+.prompt-choice .btn{justify-content:center;min-height:54px}
+.prompt-panel{position:relative;margin:14px 0;padding:22px;border:1px solid var(--line);border-radius:18px;background:#fff}
+.prompt-panel[hidden],.song-settings[hidden]{display:none!important}
+.prompt-panel-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:18px}
+.prompt-panel h3,.song-settings h3{margin:0 0 5px;font-size:18px}
+.prompt-panel p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.prompt-close{border:0;background:#f4eee8;border-radius:50%;width:34px;height:34px;font-size:22px;cursor:pointer;flex:0 0 34px}
+.prompt-panel textarea,.prompt-panel input{width:100%;margin-top:7px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:inherit;resize:vertical;background:#fff}
+.prompt-panel label{display:block;font-weight:700;font-size:13px}
+.prompt-panel>.btn{margin-top:16px}
+.prompt-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.prompt-actions .btn{flex:1;justify-content:center}
+.song-settings{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+.song-settings>.check{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px}
+.song-settings>label:not(.check){display:block;font-size:13px;font-weight:700;margin:14px 0}
+.song-settings textarea{width:100%;margin-top:7px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit}
+.song-settings #submitBtn{width:100%;margin-top:14px}
+.demo-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.demo-row{display:flex;align-items:center;gap:14px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:none;min-width:0}
+.demo-row audio{width:150px;max-width:42%;height:36px;flex:0 0 auto}
+.demo-row .demo-body{padding:0;gap:3px;min-width:0}
+.demo-row .demo-body h3{font-size:15px;margin:0}
+.demo-row .demo-body p{margin:2px 0;font-size:12px}
+.demo-row .demo-body a{font-size:11px;color:var(--accent);text-decoration:none}
+@media(max-width:700px){.prompt-choice{grid-template-columns:1fr}.prompt-panel{padding:16px}.prompt-actions{flex-direction:column}.demo-list{grid-template-columns:1fr}.demo-row{gap:10px}.demo-row audio{width:116px}}
+
+/* Keep the occasion selector out of the simplified two-choice creation flow. */
+#create #occasionGrid{display:none!important}
