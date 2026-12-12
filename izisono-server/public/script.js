@@ -50,7 +50,7 @@ async function deleteTrack(id){const track=document.querySelector(`.track-row[da
 async function loadPlans(){
   try{
     const d=await api('/billing/plans?country='+encodeURIComponent(state.paymentCountry||'TG'));
-    state.plans=d.plans||[];state.paymentCurrency=d.currency||'XOF';state.paymentMethods=d.payment_methods||[];
+    state.plans=d.plans||[];state.paymentCurrency=d.currency||'XOF';state.paymentMethods=d.payment_methods||[];state.paymentMethodsError=d.payment_methods_error||'';
     renderPaymentMethods();
     const currency=d.display_currency||d.currency||'XOF';
     $('#notePlanGrid').innerHTML=state.plans.map(p=>`<article class="note-plan ${p.popular?'popular-plan':''}" data-plan="${p.id}"><span class="plan-tag">${p.popular?'POPULAIRE':p.id==='discovery'?'DÉCOUVERTE':'PREMIUM'}</span><h3>${esc(p.name)}</h3><strong>${p.credits} Notes</strong><b>${Number(p.display_price??p.price).toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:2})} ${esc(currency)}</b><p>${esc(p.description||'Recharge ton solde')}</p><button class="btn ${p.popular?'primary':'ghost'} select-plan" data-plan="${p.id}">${state.selectedPlan===p.id?'✓ Sélectionné':'Choisir'}</button></article>`).join('');
@@ -74,7 +74,7 @@ function renderPaymentMethods(){
   const host=$('#paymentMethods');if(!host)return;
   state.paymentMethod=state.paymentMethods[0]?.code||'';
   const payButton=$('#payNowBtn');if(payButton)payButton.disabled=!state.paymentCurrencyEnabled||!state.paymentMethods.length;
-  host.innerHTML=state.paymentMethods.length?state.paymentMethods.map((m,i)=>`<button type="button" class="payment-method ${i===0?'selected':''}" data-method="${esc(m.code)}"><span class="method-icon">${esc(m.icon||'📱')}</span><span><b>${esc(m.name)}</b><small>${esc(m.short||m.name)}</small></span><span class="method-check">✓</span></button>`).join(''):'<p class="empty">Aucun opérateur de paiement documenté pour ce pays.</p>';
+  host.innerHTML=state.paymentMethods.length?state.paymentMethods.map((m,i)=>`<button type="button" class="payment-method ${i===0?'selected':''}" data-method="${esc(m.code)}"><span class="method-icon">${esc(m.icon||'📱')}</span><span><b>${esc(m.name)}</b><small>${esc(m.short||m.name)}</small></span><span class="method-check">✓</span></button>`).join(''):(state.paymentMethodsError?'<p class="empty">Les moyens de paiement sont momentanément indisponibles. Les forfaits restent affichés ; réessaie dans un instant.</p>':'<p class="empty">Aucun moyen de paiement disponible pour ce pays.</p>');
   const extra=$('#paymentExtraCode'),extraLabel=$('#paymentExtraCodeLabel'),extraField=$('#paymentExtraCodeField'),extraHint=$('#paymentExtraCodeHint');
   const updateExtra=method=>{if(!extra||!extraLabel||!extraField)return;extraField.hidden=!method?.requiresCode;extra.required=!!method?.requiresCode;extraLabel.textContent=method?.codeLabel||'Code de confirmation';if(extraHint)extraHint.textContent=method?.codeHint||'';if(!method?.requiresCode)extra.value='';};
   updateExtra(state.paymentMethods[0]);
