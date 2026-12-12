@@ -426,8 +426,13 @@ router.options('/saspay-webhook',(_req,res)=>res.status(200).end());
 
 router.post('/saspay-webhook',async(req,res)=>{
   try{
+    const body=req.body||{};
+    const eventName=String(req.get('X-Webhook-Event')||body.event||'').trim();
+    // SasPay's documented webhook.test event is only a connectivity test: acknowledge it
+    // even if its sample payload contains an id, but never treat it as a payment.
+    if(eventName==='webhook.test')return res.status(200).json({ok:true,service:'IA SONO',webhook:'saspay',test:true});
     const secret=String(process.env.SASPAY_WEBHOOK_SECRET||'').trim(),signature=String(req.get('X-Webhook-Signature')||'').toLowerCase(),timestamp=String(req.get('X-Webhook-Timestamp')||''),raw=req.rawBody;
-    const body=req.body||{},eventData=body.data?.object||body.data||body.payment||body;
+    const eventData=body.data?.object||body.data||body.payment||body;
     const paymentId=String(eventData.payment_id||eventData.id||eventData.transaction_id||body.payment_id||'').trim();
     // SasPay's dashboard may send an unsigned connectivity probe while the webhook is being registered.
     // A probe without a payment identifier is harmless and must receive 2xx; real payment events remain HMAC-protected.
