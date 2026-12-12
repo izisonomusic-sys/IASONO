@@ -38,7 +38,7 @@ app.use((req, res, next) => {
 // Conserver le corps brut pour vérifier les signatures HMAC des webhooks.
 app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+app.use(express.json({verify:(req,_res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 
 // Public runtime configuration must be registered before the generic /api routers.
 app.get('/api/config', (req, res) => {
