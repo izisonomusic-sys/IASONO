@@ -106,7 +106,7 @@ function updatePaymentSummary(){
   $('#paymentPlanSongs').textContent=`${Math.floor(plan.credits/2)} chanson${plan.credits>2?'s':''}`;
   $('#paymentPlanPrice').textContent=`${Number(plan.display_price??plan.price).toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:2})} ${currency}`;
 }
-function showPaymentPage(){if(!state.user)return login();if(!state.plans.find(p=>p.id===state.selectedPlan))return toast('Choisis d’abord un forfait.');updatePaymentSummary();showPage('payment');loadPaymentCountries();}
+function showPaymentPage(){if(!state.plans.find(p=>p.id===state.selectedPlan))return toast('Choisis d’abord un forfait.');updatePaymentSummary();showPage('payment');loadPaymentCountries();}
 async function buyPlan(plan){
   if(!state.user)return login();
   const phone=($('#paymentPhone')?.value||'').trim(),btn=$('#payNowBtn');
@@ -293,7 +293,7 @@ function bindNavigation(){
     navigateToHash(hash);
   }));
   window.addEventListener('hashchange',()=>applyHashNavigation());
-  document.querySelectorAll('#pricing [data-plan]').forEach(b=>b.onclick=e=>{e.preventDefault();navigateToHash('pricing');setTimeout(()=>selectPlan(b.dataset.plan),120);});
+  document.querySelectorAll('#pricing [data-plan]').forEach(b=>b.onclick=e=>{e.preventDefault();selectPlan(b.dataset.plan);showPaymentPage();});
   document.querySelectorAll('.tool-jump').forEach(b=>b.onclick=e=>{e.preventDefault();navigateToHash(b.dataset.toolTarget||'create');});
 }
 // All auth actions share the existing Supabase client and its session storage.
