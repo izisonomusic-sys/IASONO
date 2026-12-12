@@ -403,7 +403,7 @@ router.post('/wizall-confirm',async(req,res)=>{
 router.get('/verify/:paymentId',async(req,res)=>{
   try{
     const {user}=await requireUser(req);
-    if(activePaymentProvider()==='saspay'){const row=await findSasPayTransaction(req.params.paymentId);if(!row||row.user_id!==user.id)return res.status(403).json({error:'payment_forbidden'});return res.json(await creditSasPayPayment(req.params.paymentId));}
+    const savedPayment=await findSasPayTransaction(req.params.paymentId);if(savedPayment?.gateway==='saspay'){if(savedPayment.user_id!==user.id)return res.status(403).json({error:'payment_forbidden'});return res.json(await creditSasPayPayment(req.params.paymentId));}
     const verified=await fetchPayment(req.params.paymentId);
     const p=verified?.data||verified||{};
     const meta=p.custom_data||{};
