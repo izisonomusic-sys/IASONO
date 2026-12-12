@@ -89,7 +89,7 @@ async function loadPaymentCountries(){
     let selected=countries.find(c=>c.code===state.paymentCountry)||countries.find(c=>c.code==='TG');
     if(selected){state.paymentCountry=selected.code;state.paymentCurrencyEnabled=!!selected.currency_enabled;}
     const countryHint=$('#paymentCountryHint'),phoneInput=$('#paymentPhone');
-    const updateCountryHint=()=>{const c=countries.find(x=>x.code===state.paymentCountry);if(countryHint)countryHint.textContent=c?`Moyens de paiement PayDunya disponibles pour ${c.name}. Prix et paiements en FCFA (XOF).`:'Sélectionne ton pays.';if(phoneInput&&c)phoneInput.placeholder=`Ex. +${c.dial} …`;};
+    const updateCountryHint=()=>{const c=countries.find(x=>x.code===state.paymentCountry);if(countryHint)countryHint.textContent=c?`Moyens de paiement disponibles pour ${c.name}. Prix et paiements en FCFA (XOF).`:'Sélectionne ton pays.';if(phoneInput&&c)phoneInput.placeholder=`Ex. +${c.dial} …`;};
     selectors.forEach(select=>{
       select.innerHTML=options;select.value=state.paymentCountry;
       select.onchange=async()=>{state.paymentCountry=select.value;selected=countries.find(c=>c.code===state.paymentCountry);state.paymentCurrencyEnabled=!!selected?.currency_enabled;selectors.forEach(other=>{other.value=state.paymentCountry;});updateCountryHint();await loadPlans();updatePaymentSummary();};
