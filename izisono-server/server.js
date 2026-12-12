@@ -131,10 +131,10 @@ app.get('*', async (_req, res) => {
 const port = process.env.PORT || 3000;
 app.listen(port, async () => {
   console.log(`🎵 izisono backend prêt sur http://localhost:${port}`);
-  console.log('📍 Zone de paiement: Afrique de l’Ouest francophone — PayDunya SoftPay (6 pays XOF)');
-  console.log(`💱 Monnaie affichée: ${CURRENCY_CONFIG.name} (${CURRENCY_CONFIG.code}) · Paiement PayDunya: XOF`);
+  console.log('📍 Zone de paiement: Afrique de l’Ouest francophone — '+(process.env.SASPAY_API_KEY?'SasPay.me SoftPay':'PayDunya SoftPay (transition)'));
+  console.log(`💱 Monnaie affichée: ${CURRENCY_CONFIG.name} (${CURRENCY_CONFIG.code}) · Paiement: XOF`);
   console.log(`🌍 Langues: ${Object.keys(SUPPORTED_LANGUAGES).join(', ')}`);
-  console.log(`🤖 Fournisseur: ${process.env.MUSIC_PROVIDER || 'mureka'}`);
+  console.log(`🤖 Fournisseur principal: ${process.env.EROQ_API_KEY?'Eroq':'Mureka'} · Secours: ${process.env.EROQ_API_KEY?'Mureka':'aucun'}`);
   await recoverPendingGenerations();
   setInterval(() => recoverPendingGenerations().catch(()=>{}), 5 * 60 * 1000);
 });
