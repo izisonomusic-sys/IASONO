@@ -340,3 +340,5 @@ body.auth-open{overflow:hidden}
 .lyrics-field{margin:12px 0}
 #generateLyricsBtn{margin:8px 0}
 @media(max-width:650px){.workflow-choice{grid-template-columns:1fr}.workflow-choice-card{padding:16px}.workflow-panel-head{align-items:flex-start;flex-wrap:wrap}.form-grid{grid-template-columns:1fr}}
+
+.workflow-choice[hidden],.workflow-panel[hidden],#promptPreviewWrap[hidden]{display:none!important}
