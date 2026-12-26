@@ -8,6 +8,7 @@ import billingRoutes from './routes/billing.js';
 import lyricsRoutes from './routes/lyrics.js';
 import languageRoutes from './routes/language.js';
 import musicRoutes, { recoverPendingGenerations } from './routes/music.js';
+import { recoverPendingMonerooPayments } from './routes/billing.js';
 import adminRoutes from './routes/admin.js';
 import { CURRENCY_CONFIG, SUPPORTED_LANGUAGES } from '../izisono-config/i18n.js';
 
@@ -131,10 +132,13 @@ app.get('*', async (_req, res) => {
 const port = process.env.PORT || 3000;
 app.listen(port, async () => {
   console.log(`🎵 izisono backend prêt sur http://localhost:${port}`);
-  console.log('📍 Zone de paiement: Afrique de l’Ouest francophone — '+(process.env.SASPAY_API_KEY?'SasPay.me SoftPay':'PayDunya SoftPay (transition)'));
+  const paymentProvider=String(process.env.PAYMENT_PROVIDER||'').trim().toLowerCase()||(process.env.SASPAY_API_KEY?'saspay':'paydunya');
+  console.log('📍 Paiement configuré: '+(paymentProvider==='moneroo'?'Moneroo (sélection explicite)':paymentProvider==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay (transition)'));
   console.log(`💱 Monnaie affichée: ${CURRENCY_CONFIG.name} (${CURRENCY_CONFIG.code}) · Paiement: XOF`);
   console.log(`🌍 Langues: ${Object.keys(SUPPORTED_LANGUAGES).join(', ')}`);
   console.log(`🤖 Fournisseur principal: ${process.env.EROQ_API_KEY?'Eroq':'Mureka'} · Secours: ${process.env.EROQ_API_KEY?'Mureka':'aucun'}`);
   await recoverPendingGenerations();
+  await recoverPendingMonerooPayments();
   setInterval(() => recoverPendingGenerations().catch(()=>{}), 5 * 60 * 1000);
+  setInterval(() => recoverPendingMonerooPayments().catch(()=>{}), 5 * 60 * 1000);
 });

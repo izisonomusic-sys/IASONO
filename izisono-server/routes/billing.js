@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { requireUser } from '../supabase.js';
+import { requireUser, createAdminDb } from '../supabase.js';
 
 const router = express.Router();
 const PAYDUNYA_LIVE_BASE = 'https://app.paydunya.com/api/v1';
@@ -133,7 +133,11 @@ function saspayBase(){
   return String(process.env.SASPAY_ENVIRONMENT||'sandbox').toLowerCase()==='live'?'https://api.saspay.me/api/v1':'https://sandbox-api.saspay.me/api/v1';
 }
 function saspayConfigured(){return !!String(process.env.SASPAY_API_KEY||'').trim();}
-function activePaymentProvider(){return saspayConfigured()?'saspay':'paydunya';}
+function activePaymentProvider(){
+  const configured=String(process.env.PAYMENT_PROVIDER||'').trim().toLowerCase();
+  if(['moneroo','saspay','paydunya'].includes(configured))return configured;
+  return saspayConfigured()?'saspay':'paydunya';
+}
 async function saspay(path,{method='GET',body,idempotencyKey}={}){
   const key=String(process.env.SASPAY_API_KEY||'').trim();
   if(!key)throw Object.assign(new Error('saspay_api_key_missing'),{status:503});
@@ -162,10 +166,11 @@ function normalizeSasPayPhone(value,country){
 async function createSasPayTransaction({userId,paymentId,plan,method,rawPayload,status='initiated'}){
   return rpc('record_paydunya_transaction',{p_user_id:userId,p_payment_id:paymentId,p_plan_id:plan.id,p_amount:plan.price,p_currency:PAYMENT_CURRENCY,p_credits:plan.credits,p_status:status,p_method:method||null,p_gateway:'saspay',p_raw_payload:rawPayload||{}});
 }
-async function findSasPayTransaction(paymentId){
+async function findPaymentTransaction(paymentId){
   const rows=await supabaseAdmin('payment_transactions?payment_id=eq.'+encodeURIComponent(paymentId)+'&select=*',{method:'GET'});
   return Array.isArray(rows)?rows[0]||null:null;
 }
+async function findSasPayTransaction(paymentId){return findPaymentTransaction(paymentId);}
 async function verifySasPayPayment(paymentId){return saspay('/payments/'+encodeURIComponent(paymentId)+'/verify/');}
 async function creditSasPayPayment(paymentId,verifiedPayload=null){
   if(!paymentId)throw new Error('payment_id_missing');
@@ -200,6 +205,121 @@ async function startSasPayCheckout(user,body){
   const status=String(payment.status||'PENDING').toLowerCase();
   return {ok:true,payment_id:paymentId,status,pending_confirmation:!['success','paid','completed'].includes(status),message:payment.message||'Demande envoyée. Valide le paiement sur ton téléphone.',plan:{...plan,display_price:displayPrice(plan.price)},display_currency:DISPLAY_CURRENCY,payment_currency:PAYMENT_CURRENCY,payment_provider:'SasPay.me SoftPay',payment_method:network};
 }
+
+const MONEROO_METHODS=PAYMENT_METHODS.filter(m=>m.country==='TG'&&['togocel','moov_tg'].includes(m.code));
+function monerooCredentials(){
+  const key=String(process.env.MONEROO_API_KEY||'').trim();
+  if(!key)throw Object.assign(new Error('moneroo_api_key_missing'),{status:503});
+  return key;
+}
+function monerooWebhookSecret(){
+  const secret=String(process.env.MONEROO_WEBHOOK_SECRET||'').trim();
+  if(!secret)throw Object.assign(new Error('moneroo_webhook_secret_missing'),{status:503});
+  return secret;
+}
+async function moneroo(path,{method='GET',body}={}){
+  const key=monerooCredentials();
+  const response=await fetch('https://api.moneroo.io'+path,{
+    method,headers:{Authorization:'Bearer '+key,Accept:'application/json','Content-Type':'application/json'},
+    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)
+  });
+  const raw=await response.text();let data={};
+  try{data=raw?JSON.parse(raw):{};}catch{data={message:raw};}
+  if(!response.ok||data?.success===false)throw Object.assign(new Error(data?.message||data?.error?.message||'moneroo_request_failed'),{status:response.status||502,payload:data});
+  return data;
+}
+function unwrapMoneroo(value){
+  const data=value?.data&&typeof value.data==='object'?value.data:value;
+  return data?.payment&&typeof data.payment==='object'?data.payment:data;
+}
+async function createMonerooTransaction({userId,paymentId,plan,method,rawPayload,status='initiated'}){
+  return rpc('record_paydunya_transaction',{
+    p_user_id:userId,p_payment_id:paymentId,p_plan_id:plan.id,p_amount:plan.price,
+    p_currency:PAYMENT_CURRENCY,p_credits:plan.credits,p_status:status,p_method:method||null,
+    p_gateway:'moneroo',p_raw_payload:rawPayload||{}
+  });
+}
+async function verifyMonerooPayment(paymentId){
+  return moneroo('/v1/payments/'+encodeURIComponent(paymentId)+'/verify');
+}
+async function creditMonerooPayment(paymentId,verifiedPayload=null){
+  if(!paymentId)throw new Error('payment_id_missing');
+  const row=await findPaymentTransaction(paymentId);
+  if(!row||row.gateway!=='moneroo')throw new Error('moneroo_payment_record_not_found');
+  const verified=verifiedPayload||await verifyMonerooPayment(paymentId);
+  const p=unwrapMoneroo(verified);
+  if(String(p.id||p.payment_id||'')!==String(paymentId))throw new Error('moneroo_payment_reference_mismatch');
+  const status=String(p.status||p.payment_status||'').toLowerCase();
+  if(!['success','successful','paid','completed'].includes(status)){
+    const normalized=['failed','cancelled','canceled'].includes(status)?status:'pending';
+    if(normalized!=='pending'){
+      await createAdminDb().update('payment_transactions',{status:normalized,raw_payload:p,updated_at:new Date().toISOString()},`payment_id=eq.${encodeURIComponent(paymentId)}&gateway=eq.moneroo`,'id,status');
+    }
+    return {credited:false,status:normalized,paymentId};
+  }
+  if(String(p.currency||'').toUpperCase()!==String(row.currency||PAYMENT_CURRENCY).toUpperCase())throw new Error('payment_currency_invalid');
+  const amount=Number(p.amount);
+  if(!Number.isFinite(amount)||Math.round(amount)!==Number(row.amount))throw new Error('payment_amount_invalid');
+  const transaction=await rpc('apply_paydunya_payment',{
+    p_user_id:row.user_id,p_payment_id:paymentId,p_plan_id:row.plan_id,p_amount:Number(row.amount),
+    p_currency:String(row.currency||PAYMENT_CURRENCY).toUpperCase(),p_credits:Number(row.credits),
+    p_status:'completed',p_method:row.method||p.method||null,p_gateway:'moneroo',p_raw_payload:p
+  });
+  return transaction||{credited:false,status:'completed',paymentId};
+}
+async function startMonerooCheckout(user,body){
+  monerooCredentials();
+  monerooWebhookSecret();
+  const plan=PLANS.find(p=>p.id===body?.plan);
+  const country=String(body?.country||'TG').toUpperCase();
+  const network=String(body?.payment_method||'').trim();
+  if(!plan)throw Object.assign(new Error('invalid_plan'),{status:400});
+  if(country!=='TG')throw Object.assign(new Error('moneroo_country_not_enabled'),{status:400});
+  const selected=MONEROO_METHODS.find(m=>m.code===network);
+  if(!selected)throw Object.assign(new Error('invalid_payment_method_for_country'),{status:400});
+  const phone=normalizeSasPayPhone(body?.phone,'TG');
+  const email=String(user.email||'').trim();
+  if(!email)throw Object.assign(new Error('customer_email_missing'),{status:400});
+  const fullName=(email.split('@')[0]||'Utilisateur').replace(/[^a-zA-ZÀ-ÿ0-9 _-]/g,' ').trim()||'Utilisateur';
+  const parts=fullName.split(/\s+/),orderId=crypto.randomUUID(),url=publicUrl();
+  const payload={
+    amount:Number(plan.price),currency:PAYMENT_CURRENCY,
+    description:'IA Sono — '+plan.name+' — '+plan.credits+' Notes',
+    customer:{email,first_name:parts[0]||'Utilisateur',last_name:parts.slice(1).join(' ')||'IASONO',phone,country:'TG'},
+    return_url:url+'/?payment=return',
+    metadata:{order_id:orderId,user_id:user.id,plan_id:plan.id,credits:String(plan.credits),product:'iasono_notes',payment_method:network,country:'TG'},
+    methods:[network],restrict_country_code:'TG'
+  };
+  const response=await moneroo('/v1/payments/initialize',{method:'POST',body:payload});
+  const payment=unwrapMoneroo(response);
+  const paymentId=String(payment.id||payment.payment_id||'').trim();
+  const checkoutUrl=String(payment.checkout_url||payment.link||response?.data?.checkout_url||'').trim();
+  if(!paymentId||!checkoutUrl)throw Object.assign(new Error('moneroo_checkout_response_invalid'),{status:502,payload:response});
+  await createMonerooTransaction({userId:user.id,paymentId,plan,method:network,rawPayload:{provider:'moneroo_standard',order_id:orderId,response},status:'initiated'});
+  return {ok:true,payment_id:paymentId,status:'initiated',pending_confirmation:true,
+    message:'Ouvre la page Moneroo pour terminer ton paiement sécurisé.',
+    next_action:{type:'redirect',url:checkoutUrl},plan:{...plan,display_price:displayPrice(plan.price)},
+    display_currency:DISPLAY_CURRENCY,payment_currency:PAYMENT_CURRENCY,
+    payment_provider:'Moneroo',payment_method:network};
+}
+async function reconcilePayment(paymentId){
+  const row=await findPaymentTransaction(paymentId);
+  if(row?.gateway==='moneroo')return creditMonerooPayment(paymentId);
+  if(row?.gateway==='saspay')return creditSasPayPayment(paymentId);
+  return creditFromPayment(paymentId);
+}
+export async function recoverPendingMonerooPayments(){
+  if(activePaymentProvider()!=='moneroo'||!process.env.MONEROO_API_KEY||!process.env.MONEROO_WEBHOOK_SECRET)return;
+  try{
+    const db=createAdminDb();
+    const rows=await db.select('payment_transactions','?select=payment_id&gateway=eq.moneroo&status=in.(initiated,pending)&limit=20&order=created_at.asc');
+    for(const row of rows||[]){
+      try{await creditMonerooPayment(row.payment_id);}
+      catch(error){console.warn('Moneroo pending payment recovery failed',String(row.payment_id||'').slice(0,80),error.message);}
+    }
+  }catch(error){console.warn('Moneroo payment recovery unavailable:',error.message);}
+}
+
 function normalizePhone(value,country){
   const digits=String(value||'').replace(/\D/g,'');
   const dial=COUNTRIES.find(c=>c.code===country)?.dial||'';
@@ -270,12 +390,14 @@ async function creditFromPayment(paymentId){
   return transaction||{credited:false,status:'completed',paymentId};
 }
 
-router.get('/countries',(_req,res)=>res.json({countries:COUNTRIES.map(c=>({...c,currency_enabled:true,methods_configured:PAYMENT_METHODS.some(m=>m.country===c.code)}))}));
+router.get('/countries',(_req,res)=>{const available=activePaymentProvider()==='moneroo'?COUNTRIES.filter(c=>c.code==='TG'):COUNTRIES;return res.json({countries:available.map(c=>({...c,currency_enabled:true,methods_configured:PAYMENT_METHODS.some(m=>m.country===c.code)}))});});
 
 router.get('/plans',async(req,res)=>{
   const country=String(req.query.country||'TG').toUpperCase();
   let methods=PAYMENT_METHODS.filter(m=>m.country===country),paymentMethodsError=null;
-  if(activePaymentProvider()==='saspay'){
+  if(activePaymentProvider()==='moneroo'){
+    methods=country==='TG'?MONEROO_METHODS:[];
+  }else if(activePaymentProvider()==='saspay'){
     try{
       const response=await saspay('/networks/?country='+encodeURIComponent(country));
       methods=sasPayNetworks(response).map(n=>({...n,country}));
@@ -292,7 +414,7 @@ router.get('/plans',async(req,res)=>{
     currency:PAYMENT_CURRENCY,
     display_currency:DISPLAY_CURRENCY,
     display_rate:displayRate(),
-    payment_provider:activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
+    payment_provider:activePaymentProvider()==='moneroo'?'Moneroo':activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
     plans:PLANS.map(p=>({...p,display_price:displayPrice(p.price)})),
     payment_methods:methods,
     ...(paymentMethodsError?{payment_methods_error:paymentMethodsError}:{})
@@ -302,6 +424,7 @@ router.get('/plans',async(req,res)=>{
 router.get('/methods',async(req,res)=>{
   const country=String(req.query.country||'TG').toUpperCase();
   try{
+    if(activePaymentProvider()==='moneroo')return res.json({currency:PAYMENT_CURRENCY,payment_provider:'Moneroo',methods:country==='TG'?MONEROO_METHODS:[]});
     if(activePaymentProvider()==='saspay'){
       const response=await saspay('/networks/?country='+encodeURIComponent(country));
       return res.json({currency:PAYMENT_CURRENCY,payment_provider:'SasPay.me SoftPay',methods:sasPayNetworks(response).map(n=>({...n,country}))});
@@ -313,6 +436,7 @@ router.get('/methods',async(req,res)=>{
 router.post('/checkout',async(req,res)=>{
   try{
     const {user}=await requireUser(req);
+    if(activePaymentProvider()==='moneroo')return res.json(await startMonerooCheckout(user,req.body||{}));
     if(activePaymentProvider()==='saspay')return res.json(await startSasPayCheckout(user,req.body||{}));
     const plan=PLANS.find(p=>p.id===req.body?.plan);
     const country=String(req.body?.country||'TG').toUpperCase();
@@ -379,7 +503,7 @@ router.post('/checkout',async(req,res)=>{
       plan:{...plan,display_price:displayPrice(plan.price)},
       display_currency:DISPLAY_CURRENCY,
       payment_currency:PAYMENT_CURRENCY,
-      payment_provider:activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
+      payment_provider:activePaymentProvider()==='moneroo'?'Moneroo':activePaymentProvider()==='saspay'?'SasPay.me SoftPay':'PayDunya SoftPay',
       payment_method:requestedMethod,
       ...(softpay?.url?{next_action:{type:'redirect',url:softpay.url}}:{}),
       ...(selected.confirmPath?{confirmation_required:true,confirmation_transaction_id:softpay?.data?.TransactionID||softpay?.data?.transaction_id||null}:{})
@@ -413,7 +537,12 @@ router.post('/wizall-confirm',async(req,res)=>{
 router.get('/verify/:paymentId',async(req,res)=>{
   try{
     const {user}=await requireUser(req);
-    const savedPayment=await findSasPayTransaction(req.params.paymentId);if(savedPayment?.gateway==='saspay'){if(savedPayment.user_id!==user.id)return res.status(403).json({error:'payment_forbidden'});return res.json(await creditSasPayPayment(req.params.paymentId));}
+    const savedPayment=await findPaymentTransaction(req.params.paymentId);
+    if(savedPayment){
+      if(savedPayment.user_id!==user.id)return res.status(403).json({error:'payment_forbidden'});
+      if(savedPayment.gateway==='saspay')return res.json(await creditSasPayPayment(req.params.paymentId));
+      if(savedPayment.gateway==='moneroo')return res.json(await creditMonerooPayment(req.params.paymentId));
+    }
     const verified=await fetchPayment(req.params.paymentId);
     const p=verified?.data||verified||{};
     const meta=p.custom_data||{};
@@ -421,6 +550,30 @@ router.get('/verify/:paymentId',async(req,res)=>{
     const result=await creditFromPayment(req.params.paymentId);
     res.json({status:p.status||'unknown',...result});
   }catch(e){res.status(e.status||500).json({error:e.message||'payment_verification_failed'});}
+});
+
+
+router.get('/moneroo-webhook',(_req,res)=>res.status(200).json({ok:true,service:'IA Sono',webhook:'moneroo',ready:true}));
+router.post('/moneroo-webhook',(req,res)=>{
+  try{
+    const secret=monerooWebhookSecret();
+    const signature=String(req.get('X-Moneroo-Signature')||'').trim().toLowerCase();
+    const raw=req.rawBody;
+    if(!Buffer.isBuffer(raw)||!/^[a-f0-9]{64}$/.test(signature))return res.status(403).send('invalid_webhook_signature');
+    const expected=crypto.createHmac('sha256',secret).update(raw).digest('hex');
+    const supplied=Buffer.from(signature,'hex'),wanted=Buffer.from(expected,'hex');
+    if(supplied.length!==wanted.length||!crypto.timingSafeEqual(supplied,wanted))return res.status(403).send('invalid_webhook_signature');
+    const body=req.body||{},event=String(body.event||'').toLowerCase(),data=body.data&&typeof body.data==='object'?body.data:{};
+    const paymentId=String(data.id||data.payment_id||'').trim();
+    if(!paymentId)return res.status(200).json({ok:true,ignored:true});
+    res.status(200).json({ok:true,accepted:true});
+    if(['payment.success','payment.initiated','payment.failed','payment.cancelled'].includes(event)){
+      setImmediate(()=>creditMonerooPayment(paymentId).catch(error=>console.error('Moneroo webhook reconciliation failed',paymentId,error.message)));
+    }
+  }catch(error){
+    console.error('Moneroo webhook failed',error);
+    if(!res.headersSent)res.status(error.status===503?503:500).send('webhook_processing_failed');
+  }
 });
 
 // SasPay may probe the callback URL with GET/HEAD before accepting it.
@@ -471,7 +624,7 @@ router.post('/paydunya-ipn',async(req,res)=>{
   }catch(e){console.error('PayDunya IPN failed',e);return res.status(e.status||500).send('ipn_processing_failed');}
 });
 
-export { PLANS, PAYMENT_METHODS, creditFromPayment, DISPLAY_CURRENCY, PAYMENT_CURRENCY, displayPrice };
+export { PLANS, PAYMENT_METHODS, creditFromPayment, reconcilePayment, DISPLAY_CURRENCY, PAYMENT_CURRENCY, displayPrice };
 
 
 export default router;

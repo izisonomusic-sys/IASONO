@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireAdmin, createAdminDb } from '../supabase.js';
-import { creditFromPayment } from './billing.js';
+import { reconcilePayment } from './billing.js';
 
 const router = express.Router();
 router.use(async (req,res,next)=>{ try { req.admin = await requireAdmin(req); next(); } catch(e){ res.status(e.status||500).json({error:e.message||'admin_required'}); } });
@@ -81,7 +81,7 @@ router.patch('/payments/:id', async (req,res)=>{
 });
 
 router.post('/payments/:id/reconcile', async (req,res)=>{
-  try { const id=req.params.id; assertUuid(id); const db=createAdminDb(); const rows=await db.select('payment_transactions',`?id=eq.${encodeURIComponent(id)}&select=payment_id`); const paymentId=rows?.[0]?.payment_id; if(!paymentId) throw Object.assign(new Error('payment_not_found'),{status:404}); const result=await creditFromPayment(paymentId); await audit(req.admin.user.id,'payment_reconciled','payment',id,{paymentId,credited:!!result?.credited}); res.json(result);
+  try { const id=req.params.id; assertUuid(id); const db=createAdminDb(); const rows=await db.select('payment_transactions',`?id=eq.${encodeURIComponent(id)}&select=payment_id`); const paymentId=rows?.[0]?.payment_id; if(!paymentId) throw Object.assign(new Error('payment_not_found'),{status:404}); const result=await reconcilePayment(paymentId); await audit(req.admin.user.id,'payment_reconciled','payment',id,{paymentId,credited:!!result?.credited}); res.json(result);
   }catch(e){res.status(e.status||500).json({error:e.message||'payment_reconcile_failed'});}
 });
 

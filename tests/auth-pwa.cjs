@@ -157,11 +157,11 @@ const session = { access_token: token, refresh_token: 'test-refresh-token', toke
     await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const manifest=await (await p.request.get(base+'/manifest.webmanifest')).json();
     assert.equal(manifest.start_url,'/');assert.equal(manifest.display,'standalone');assert.ok(manifest.name);
-    for(const icon of manifest.icons){const r=await p.request.get(base+icon.src);assert.equal(r.status(),200);const b=await r.body();assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`,icon.sizes);}
+    for(const icon of manifest.icons){const r=await p.request.get(base+icon.src);assert.equal(r.status(),200);const b=await r.body();if(icon.type==='image/png'){assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`,icon.sizes);}else if(icon.type==='image/svg+xml'){assert.match(b.toString('utf8'),/<svg[\\s>]/i);}else{throw new Error('Unsupported PWA icon type: '+icon.type);}}
     const cdp=await p.context().newCDPSession(p);await cdp.send('Page.enable');
     const install=await cdp.send('Page.getInstallabilityErrors');assert.deepEqual(install.installabilityErrors,[]);
     await p.evaluate(async()=>{await fetch('/api/config');await fetch('/api/me');await fetch('/api/billing/verify/test');});
-    const cached=await p.evaluate(async()=>(await (await caches.open('izisono-v18-shell')).keys()).map(r=>new URL(r.url).pathname));
+    const cacheName=await p.evaluate(async()=>{const keys=await caches.keys();return keys.find(k=>k.startsWith('izisono-v'));});assert.ok(cacheName,'Versioned Izisono shell cache should exist');const cached=await p.evaluate(async(name)=>(await (await caches.open(name)).keys()).map(r=>new URL(r.url).pathname),cacheName);
     assert.ok(cached.includes('/script.js'));assert.ok(!cached.some(x=>x.startsWith('/api/')));
     await pwa.setOffline(true);await p.reload();assert.equal(await p.locator('#loginBtn').textContent(),'Se connecter');assert.equal(await p.locator('.top [data-signup]').isVisible(),true);
     assert.deepEqual(pwaErrors,[]);console.log('PASS: PWA service worker controlled, manifest/icons, Chromium installability checks, API excluded from cache, offline shell. Offline auth intentionally unavailable.');
