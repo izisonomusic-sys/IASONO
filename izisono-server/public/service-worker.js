@@ -1,5 +1,5 @@
-const CACHE='izisono-v27-credit-checkout';
-const SHELL=['/','/index.html','/styles.css','/script.js','/manifest.webmanifest','/assets/izisono-logo.png'];
+const CACHE='izisono-v28-official-brand';
+const SHELL=['/','/index.html','/styles.css','/script.js','/manifest.webmanifest','/assets/izisono-brand-logo.svg','/assets/izisono-app-icon.svg','/assets/izisono-footer-logo.svg','/icons/izisono-app.svg'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()).catch(()=>{}))});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{
   // Retire previous Izisono shell versions so installed PWAs use the latest assets.
