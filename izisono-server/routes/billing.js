@@ -304,7 +304,6 @@ router.get('/plans',async(req,res)=>{
   let methods=PAYMENT_METHODS.filter(m=>m.country===country),paymentMethodsError=null;
   if(activePaymentProvider()==='saspay'){
     try{
-      const response=await saspay('/networks/?country='+encodeURIComponent(country));
       methods=await listSasPayNetworks(country);
       if(!methods.length)paymentMethodsError='saspay_networks_empty';
     }catch(error){
